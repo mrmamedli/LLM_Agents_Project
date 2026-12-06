@@ -12,6 +12,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         validate_by_name=True,
+        extra="ignore",
     )
 
     database_host: str = Field(validation_alias="DB_HOST")

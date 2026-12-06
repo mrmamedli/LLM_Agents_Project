@@ -1,6 +1,7 @@
 # LLM_Agents_Project
-FastAPI backend for study-document uploads, processing results, deadlines, and
-iCalendar export. The HTTP contract is defined in [`openapi.yaml`](openapi.yaml).
+StudyHub manages study PDFs, answers questions about course materials, tracks
+deadlines and exports an iCalendar feed. The HTTP contract is defined in
+[`openapi.yaml`](openapi.yaml).
 
 ## Stack
 
@@ -57,17 +58,45 @@ Open StudyHub at <http://localhost:8080>. Swagger UI is available at
 <http://localhost:8080/docs>, ReDoc at <http://localhost:8080/redoc>, and the
 backend health endpoint at <http://localhost:8080/health>.
 
-The stack contains three services:
+The stack contains four services:
 
 - `frontend` serves the static application through Nginx and proxies `/api`,
   documentation, and health requests to the backend;
 - `backend` waits for PostgreSQL, applies all Alembic migrations, and starts
   Uvicorn;
-- `database` runs PostgreSQL 17.
+- `database` runs PostgreSQL 17;
+- `ollama` serves the local `qwen2.5:latest` chat model.
 
 Uploaded PDFs and database data are stored in the `uploads` and `postgres_data`
 named volumes. The backend and database are not published to the host. Change
 `APP_PORT` in `.env` to publish the frontend on a different port.
+
+### Questions about study materials
+
+1. Open a subject, upload a PDF with selectable text, then ask a question in
+   **Вопросы по материалам**. For example, if a lecture defines gradient
+   descent, ask **Что такое градиентный спуск?**
+2. The first question reads all pages of PDFs that have yet to be indexed,
+   including uploads from before the migration. StudyHub stores overlapping
+   text passages with their page numbers in PostgreSQL, independently of
+   summary and deadline processing.
+3. BM25 ranks passages from the selected subject using word and prefix
+   matches. Up to six fragments go to the chat model. The answer displays
+   references with the PDF name, page number and passage. If the materials
+   provide insufficient evidence, the API returns `answer: null`.
+
+The authenticated API is `POST /api/subjects/{id}/questions` with a JSON body
+such as `{"question":"Что такое градиентный спуск?"}`. The response fields are
+`answer`, `sources` and `unreadable_files`. Scanned PDFs require OCR before upload.
+BM25 retrieves by word overlap, so a question that uses terms from the PDFs is
+more likely to find the relevant passages.
+
+Docker Compose uses the local Ollama service by default. For a backend running
+directly on the host, start Ollama with `docker compose up -d ollama` alongside
+the database. To use another OpenAI-compatible provider, set `OPENAI_API_KEY`,
+`MODEL_NAME` and `DOCKER_OPENAI_BASE_URL` for Compose or `OPENAI_BASE_URL` for
+local development. That provider receives the question and the retrieved
+passages.
 
 ### Email behavior
 

@@ -379,6 +379,16 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
 }
 .panel > h3 { margin-bottom: 12px; font-size: 16px; }
 
+.materials-qa { margin-bottom: 20px; }
+.material-question { display: grid; gap: 10px; justify-items: start; }
+.material-question .field { width: min(100%, 660px); }
+.material-question textarea { padding: 10px 13px; resize: vertical; }
+.material-answer { overflow-wrap: anywhere; }
+.material-answer > p { white-space: pre-wrap; margin: 12px 0 0; }
+.material-sources { list-style: none; padding: 0; margin: 12px 0 0; }
+.material-sources li + li { margin-top: 10px; }
+.material-sources p { margin: 4px 0 0; }
+
 .file-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .file-item {
   width: 100%;
