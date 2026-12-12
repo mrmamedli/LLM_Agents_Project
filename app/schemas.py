@@ -79,6 +79,26 @@ class FileCard(ApiModel):
     deadlines: list[DeadlineOut]
 
 
+class MaterialQuestion(ApiModel):
+    question: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
+    ]
+
+
+class MaterialSource(ApiModel):
+    number: int = Field(ge=1)
+    file_id: UUID
+    filename: str
+    page: int = Field(ge=1)
+    excerpt: str
+
+
+class MaterialAnswer(ApiModel):
+    answer: str | None
+    sources: list[MaterialSource]
+    unreadable_files: int = Field(ge=0)
+
+
 class DeadlineUpdate(ApiModel):
     due_date: str | None
     status: str

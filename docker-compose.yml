@@ -38,6 +38,9 @@ services:
       SMTP_USE_TLS: ${SMTP_USE_TLS:-false}
       SMTP_TIMEOUT_SECONDS: ${SMTP_TIMEOUT_SECONDS:-10}
       STORAGE_PATH: /app/data/uploads
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-ollama}
+      OPENAI_BASE_URL: ${DOCKER_OPENAI_BASE_URL:-http://ollama:11434/v1}
+      MODEL_NAME: ${MODEL_NAME:-qwen2.5:latest}
     depends_on:
       database:
         condition: service_healthy

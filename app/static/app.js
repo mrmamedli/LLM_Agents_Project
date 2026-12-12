@@ -101,6 +101,7 @@ function friendlyError(error) {
     "Invalid token": "Код недействителен или срок его действия истёк.",
     "Not authenticated": "Войдите, чтобы продолжить.",
     "Invalid session": "Сессия истекла. Войдите снова.",
+    "Chat model unavailable": "Модель временно недоступна. Попробуйте ещё раз позже.",
   };
   if (messages[error.message]) return messages[error.message];
   if (error.status === 422) return "Проверьте правильность заполнения полей.";
@@ -412,6 +413,7 @@ function renderSubject() {
       h("button", { class: "btn danger", onclick: () => removeSubject(subject) }, "Удалить предмет"),
     ),
     uploadZone(),
+    materialQuestionForm(subject.id),
     h(
       "div",
       { class: "split" },
@@ -421,6 +423,68 @@ function renderSubject() {
   );
   renderFiles();
   renderCard();
+}
+
+function materialQuestionForm(subjectId) {
+  const input = h("textarea", { name: "question", required: true, maxlength: 1000, rows: 2 });
+  const submit = h("button", { type: "submit", class: "btn primary" }, "Спросить");
+  const result = h("div", { class: "material-answer", "aria-live": "polite" });
+  const form = h(
+    "form",
+    {
+      class: "material-question",
+      onsubmit: async (event) => {
+        event.preventDefault();
+        const question = input.value.trim();
+        if (!question || submit.disabled) return;
+        submit.disabled = true;
+        result.textContent = "Ищем ответ в PDF…";
+        try {
+          const response = await api(
+            `/subjects/${subjectId}/questions`,
+            jsonRequest("POST", { question }),
+          );
+          result.replaceChildren(
+            h("p", {}, response.answer || "В материалах предмета недостаточно данных для ответа."),
+          );
+          if (response.sources.length) {
+            result.append(
+              h(
+                "ul",
+                { class: "material-sources", "aria-label": "Источники" },
+                response.sources.map((source) =>
+                  h(
+                    "li",
+                    {},
+                    h("strong", {}, `[${source.number}] ${source.filename}, стр. ${source.page}`),
+                    h("p", { class: "muted" }, source.excerpt),
+                  ),
+                ),
+              ),
+            );
+          }
+          if (response.unreadable_files) {
+            result.append(
+              h("p", { class: "muted" }, `PDF без доступного текста: ${response.unreadable_files}`),
+            );
+          }
+        } catch (error) {
+          result.textContent = friendlyError(error);
+        } finally {
+          submit.disabled = false;
+        }
+      },
+    },
+    h("label", { class: "field" }, h("span", {}, "Ваш вопрос"), input),
+    submit,
+  );
+  return h(
+    "section",
+    { class: "panel materials-qa" },
+    h("h3", {}, "Вопросы по материалам"),
+    form,
+    result,
+  );
 }
 
 // ---------- files ----------

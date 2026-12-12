@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from typing import TypedDict
 
 from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Table, Text, Uuid, false
 from sqlalchemy.dialects.postgresql import JSONB
@@ -11,6 +12,12 @@ from sqlalchemy.types import JSON
 from app.db import Base, relationship
 
 json_type = JSON().with_variant(JSONB(), "postgresql")
+nullable_json_type = JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
+
+
+class MaterialPassage(TypedDict):
+    page: int
+    text: str
 
 
 def utcnow() -> datetime:
@@ -89,6 +96,9 @@ class DocumentFile(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     summary_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     summary_key_terms: Mapped[list[str] | None] = mapped_column(json_type, nullable=True)
+    material_passages: Mapped[list[MaterialPassage] | None] = mapped_column(
+        nullable_json_type, nullable=True, deferred=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     subject: Mapped[Subject] = relationship(back_populates="files")

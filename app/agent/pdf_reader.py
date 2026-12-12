@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Iterable, Optional
 
@@ -16,6 +17,15 @@ import pymupdf  # PyMuPDF
 MAX_CHARS_PER_PAGE = 8000
 # Если запросили слишком много страниц — обрезаем и помечаем truncated.
 MAX_PAGES_PER_CALL = 20
+
+
+def iter_page_text(pdf_path: Path) -> Iterator[tuple[int, str]]:
+    """Read every page for retrieval, with the original one-based PDF numbering."""
+    with pymupdf.open(pdf_path, filetype="pdf") as document:  # type: ignore[no-untyped-call]
+        if document.needs_pass:
+            raise ValueError("Password-protected PDF")
+        for number, page in enumerate(document, start=1):
+            yield number, page.get_text("text", sort=True)
 
 
 def _normalize_pages(pages: Iterable[int] | None, total: int) -> list[int]:

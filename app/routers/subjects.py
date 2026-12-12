@@ -1,11 +1,15 @@
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
 
+from app.config import Settings, get_settings
 from app.models import Subject
-from app.schemas import SubjectCreate, SubjectOut
+from app.routers.files import get_owned_subject
+from app.schemas import MaterialAnswer, MaterialQuestion, SubjectCreate, SubjectOut
 from app.security import CurrentUser, DatabaseSession
+from app.services.material_qa import MaterialModelUnavailable, answer_question
 
 router = APIRouter(prefix="/api/subjects", tags=["Subjects"])
 
@@ -34,6 +38,31 @@ async def create_subject(
     return subject
 
 
+@router.post(
+    "/{id}/questions",
+    response_model=MaterialAnswer,
+    operation_id="askSubjectMaterials",
+    responses={
+        404: {"description": "Subject not found"},
+        503: {"description": "Chat model unavailable"},
+    },
+)
+async def ask_subject_materials(
+    id: UUID,
+    payload: MaterialQuestion,
+    db: DatabaseSession,
+    current_user: CurrentUser,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> MaterialAnswer:
+    await get_owned_subject(id, db, current_user.id)
+    try:
+        return await answer_question(db, id, settings.storage_path, payload.question)
+    except MaterialModelUnavailable as error:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Chat model unavailable"
+        ) from error
+
+
 @router.delete(
     "/{id}",
     status_code=status.HTTP_204_NO_CONTENT,
@@ -45,12 +74,7 @@ async def delete_subject(
     db: DatabaseSession,
     current_user: CurrentUser,
 ) -> Response:
-    subject = await db.scalar(
-        select(Subject).where(Subject.id == id, Subject.user_id == current_user.id)
-    )
-    if subject is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subject not found")
-
+    subject = await get_owned_subject(id, db, current_user.id)
     await db.delete(subject)
     await db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
