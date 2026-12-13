@@ -130,19 +130,3 @@ class DeadlineCreate(ApiModel):
         except ValueError as error:
             raise ValueError("due_date must be YYYY-MM-DD or YYYY-MM-DDTHH:MM") from error
         return value
-
-
-class DeadlineExtraction(ApiModel):
-    title: str
-    due_date: str | None
-    date_note: str | None
-    requirements: list[str]
-    source_page: int = Field(ge=1)
-    source_quote: str
-
-
-class FileAnalysis(ApiModel):
-    doc_type: str
-    summary: str
-    key_terms: list[str]
-    deadlines: list[DeadlineExtraction]

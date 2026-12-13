@@ -17,11 +17,11 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
-from app.agent.config import get_settings
-from app.agent.pdf_reader import iter_page_text
 from app.models import DocumentFile, MaterialPassage
 from app.schemas import MaterialAnswer, MaterialSource
 from app.services.audio_reader import iter_audio_passages
+from app.services.llm_config import get_llm_settings
+from app.services.pdf_reader import iter_page_text
 
 logger = logging.getLogger(__name__)
 PASSAGE_LENGTH = 900
@@ -201,7 +201,7 @@ async def load_passages(
 
 async def generate_answer(question: str, sources: list[MaterialSource]) -> str:
     try:
-        settings = get_settings()
+        settings = get_llm_settings()
         model = ChatOpenAI(
             model=settings.model_name,
             api_key=SecretStr(settings.api_key),
