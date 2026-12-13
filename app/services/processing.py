@@ -12,12 +12,12 @@ from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import undefer
 
-from app.agent.config import get_settings as get_agent_settings
 from app.config import get_settings
 from app.db import SessionLocal
 from app.models import Deadline, DocumentFile, MaterialPassage, deadline_related_files
 
 from .asr import UnreadableRecording
+from .llm_config import get_llm_settings
 from .material_qa import extract_passages
 
 logger = logging.getLogger(__name__)
@@ -69,7 +69,7 @@ def _location(passage: MaterialPassage) -> str:
 async def analyse(
     passages: list[MaterialPassage],
 ) -> tuple[str, str, list[str], list[tuple[ExtractedDeadline, MaterialPassage]]]:
-    settings = get_agent_settings()
+    settings = get_llm_settings()
     model = ChatOpenAI(
         model=settings.model_name,
         api_key=SecretStr(settings.api_key),

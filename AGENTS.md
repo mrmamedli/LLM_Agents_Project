@@ -3,7 +3,7 @@
 ## Project overview
 
 StudyHub helps students organize course materials and deadlines. Users can
-manage subjects, upload PDF documents, inspect extracted information, update
+manage subjects, upload PDFs and recordings, inspect extracted information, update
 deadlines, and export deadlines as an iCalendar file.
 
 ### Backend
@@ -17,10 +17,10 @@ Backend code is organized as follows:
 
 - `app/routers/` contains HTTP endpoints.
 - `app/services/` contains application services and external integrations.
-- `app/agent/` contains document-processing and extraction logic.
 - `app/models.py` contains SQLAlchemy models.
 - `app/schemas.py` contains API request and response schemas.
 - `tests/` contains asynchronous API and service tests.
+- `docs/` contains architecture, deployment and evaluation notes.
 
 ### Frontend
 
@@ -29,7 +29,7 @@ in vanilla HTML, CSS, and JavaScript. It has no separate package manager or
 build step. Its source files are in `app/static/`:
 
 - `app/static/index.html` defines the application shell.
-- `app/static/app.js` manages subjects, PDF uploads, document cards,
+- `app/static/app.js` manages subjects, material uploads, document cards,
   deadlines, calendar views, and API requests to `/api`.
 - `app/static/style.css` provides responsive styling and light/dark themes.
 

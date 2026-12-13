@@ -3,10 +3,13 @@
 __pycache__
 .mypy_cache
 .pytest_cache
+pytest-of-*
 .ruff_cache
 .env
+.env.*
+!.env.example
 data
+uploads
 tests
-notebooks
-samples
+docs
 .agents
