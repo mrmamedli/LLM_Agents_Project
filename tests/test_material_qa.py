@@ -29,6 +29,8 @@ async def test_answers_from_pdf_beyond_page_twenty_and_reuses_index(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
+    # Exercise lazy indexing for files uploaded before background processing existed.
+    monkeypatch.setattr("app.routers.files.process_file", AsyncMock())
     headers = authorized_session.headers
     subject = await client.post("/api/subjects", json={"name": "History"}, headers=headers)
     subject_url = f"/api/subjects/{subject.json()['id']}"

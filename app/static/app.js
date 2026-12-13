@@ -6,6 +6,8 @@ const FILE_STATUS = {
   uploaded: "Загружен",
   processing: "Обработка…",
   done: "Готово",
+  processed: "Готово",
+  failed: "Ошибка",
   error: "Ошибка",
 };
 const ACTIVE_STATUSES = new Set(["uploaded", "processing"]);
@@ -17,6 +19,7 @@ const DOC_TYPES = {
 };
 const DEADLINE_STATUS = {
   confirmed: "Дата подтверждена",
+  detected: "Найден",
   needs_confirmation: "Требует подтверждения",
   undefined: "Дата не определена",
 };
@@ -438,7 +441,7 @@ function materialQuestionForm(subjectId) {
         const question = input.value.trim();
         if (!question || submit.disabled) return;
         submit.disabled = true;
-        result.textContent = "Ищем ответ в PDF…";
+        result.textContent = "Ищем ответ в материалах…";
         try {
           const response = await api(
             `/subjects/${subjectId}/questions`,
@@ -456,7 +459,10 @@ function materialQuestionForm(subjectId) {
                   h(
                     "li",
                     {},
-                    h("strong", {}, `[${source.number}] ${source.filename}, стр. ${source.page}`),
+                    h("strong", {},
+                      `[${source.number}] ${source.filename} `,
+                      materialSourceLink(source.file_id, source.page, source.start_ms)
+                    ),
                     h("p", { class: "muted" }, source.excerpt),
                   ),
                 ),
@@ -465,7 +471,7 @@ function materialQuestionForm(subjectId) {
           }
           if (response.unreadable_files) {
             result.append(
-              h("p", { class: "muted" }, `PDF без доступного текста: ${response.unreadable_files}`),
+              h("p", { class: "muted" }, `Файлов без распознанного текста: ${response.unreadable_files}`),
             );
           }
         } catch (error) {
@@ -502,7 +508,7 @@ async function loadFiles() {
 function uploadZone() {
   const input = h("input", {
     type: "file",
-    accept: ".pdf,application/pdf",
+    accept: ".pdf,.mp3,.wav,.m4a,.mp4,.webm",
     multiple: true,
     onchange: () => {
       uploadFiles([...input.files]);
@@ -513,8 +519,8 @@ function uploadZone() {
     "label",
     { class: "dropzone" },
     input,
-    h("strong", {}, "Перетащите PDF сюда или нажмите, чтобы выбрать"),
-    h("span", { class: "muted" }, "В MVP поддерживаются только PDF с текстовым слоем"),
+    h("strong", {}, "Перетащите файл сюда или нажмите, чтобы выбрать"),
+    h("span", { class: "muted" }, "PDF до 50 МиБ · MP3, WAV, M4A, MP4 и WebM до 1 ГиБ"),
   );
   zone.addEventListener("dragover", (event) => {
     event.preventDefault();
@@ -533,8 +539,8 @@ async function uploadFiles(files) {
   const subjectId = state.view;
   let last = null;
   for (const file of files) {
-    if (!file.name.toLowerCase().endsWith(".pdf")) {
-      showError(`«${file.name}» не PDF, файл пропущен`);
+    if (!/\.(pdf|mp3|wav|m4a|mp4|webm)$/i.test(file.name)) {
+      showError(`«${file.name}» неподдерживаемый формат`);
       continue;
     }
     const body = new FormData();
@@ -701,7 +707,7 @@ function renderCard() {
   if (active) {
     parts.push(h("p", { class: "progress" }, h("span", { class: "spinner" }), "Агент читает файл…"));
   }
-  if (file.status === "error") {
+  if (["error", "failed"].includes(file.status)) {
     parts.push(h("p", { class: "error-box" }, file.error || "Не удалось обработать файл."));
   }
   if (summary) {
@@ -710,7 +716,7 @@ function renderCard() {
         "div",
         { class: "section" },
         h("h4", {}, "Конспект"),
-        h("p", { class: "summary" }, summary.text),
+        summary.text.split("\n\n").map((paragraph) => h("p", { class: "summary" }, paragraph)),
         summary.key_terms.length
           ? h("div", { class: "terms" }, summary.key_terms.map((term) => pill(term, "type")))
           : null,
@@ -732,7 +738,7 @@ function renderCard() {
 }
 
 function emptyDeadlinesText(file) {
-  return file.status === "error"
+  return ["error", "failed"].includes(file.status)
     ? "Автоматически извлечь дедлайны не удалось. Добавьте их вручную."
     : "В этом документе дедлайнов не найдено. Если они есть, добавьте их вручную.";
 }
@@ -743,6 +749,25 @@ async function onDeadlineSaved() {
 }
 
 // ---------- deadlines ----------
+
+function materialSourceLink(fileId, page, startMs) {
+  if (!fileId) return null;
+  let label;
+  let fragment;
+  if (startMs != null) {
+    const seconds = Math.floor(startMs / 1000);
+    label = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    fragment = `t=${startMs / 1000}`;
+  } else if (page != null) {
+    label = `стр. ${page}`;
+    fragment = `page=${page}`;
+  } else {
+    return null;
+  }
+  return h("a", {
+    href: `/api/files/${fileId}/source#${fragment}`, target: "_blank", rel: "noopener",
+  }, label);
+}
 
 function deadlineItem(deadline, onSaved, { withSubject = false } = {}) {
   const subject = state.subjects.find((s) => s.id === deadline.subject_id);
@@ -764,7 +789,11 @@ function deadlineItem(deadline, onSaved, { withSubject = false } = {}) {
     h(
       "p",
       { class: "source" },
-      deadline.is_manual ? "Добавлен вручную" : `Источник: стр. ${deadline.source_page}`,
+      deadline.is_manual
+        ? "Добавлен вручную"
+        : ["Источник: ", materialSourceLink(
+            deadline.file_id, deadline.source_page, deadline.source_start_ms,
+          )],
     ),
     deadline.source_quote ? h("blockquote", {}, deadline.source_quote) : null,
     deadline.related_files.length

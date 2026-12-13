@@ -46,6 +46,7 @@ class Settings(BaseSettings):
         validation_alias="SMTP_TIMEOUT_SECONDS",
         gt=0,
     )
+    asr_language: str = Field(default="", validation_alias="ASR_LANGUAGE")
     storage_path: Path = Field(default=Path("uploads"), validation_alias="STORAGE_PATH")
 
     @field_validator("smtp_username", "smtp_password", mode="before")

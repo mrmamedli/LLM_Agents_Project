@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Table, Text, Uuid, false
 from sqlalchemy.dialects.postgresql import JSONB
@@ -16,8 +16,10 @@ nullable_json_type = JSON(none_as_null=True).with_variant(JSONB(none_as_null=Tru
 
 
 class MaterialPassage(TypedDict):
-    page: int
     text: str
+    page: NotRequired[int]
+    start_ms: NotRequired[int]
+    end_ms: NotRequired[int]
 
 
 def utcnow() -> datetime:
@@ -124,6 +126,8 @@ class Deadline(Base):
     date_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     requirements: Mapped[list[str]] = mapped_column(json_type, default=list)
     source_page: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    source_start_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    source_end_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     source_quote: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(64))
     is_manual: Mapped[bool] = mapped_column(default=False, server_default=false())
