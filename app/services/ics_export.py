@@ -57,9 +57,13 @@ def _description(deadline: DeadlineOut) -> str:
     if deadline.requirements:
         lines.append("Требования:")
         lines.extend(f"- {requirement}" for requirement in deadline.requirements)
-    lines.append(
-        "Добавлено вручную" if deadline.is_manual else f"Источник: стр. {deadline.source_page}"
-    )
+    if deadline.is_manual:
+        lines.append("Добавлено вручную")
+    elif deadline.source_start_ms is not None:
+        seconds = deadline.source_start_ms // 1000
+        lines.append(f"Источник: {seconds // 60}:{seconds % 60:02d}")
+    elif deadline.source_page is not None:
+        lines.append(f"Источник: стр. {deadline.source_page}")
     if deadline.status == "needs_confirmation":
         note = f" (в документе: {deadline.date_note})" if deadline.date_note else ""
         lines.append(f"Дата требует подтверждения{note}")

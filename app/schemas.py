@@ -67,6 +67,8 @@ class DeadlineOut(ApiModel):
     date_note: str | None
     requirements: list[str]
     source_page: int | None = Field(ge=1)
+    source_start_ms: int | None = Field(default=None, ge=0)
+    source_end_ms: int | None = Field(default=None, ge=0)
     source_quote: str | None
     status: str
     is_manual: bool
@@ -89,7 +91,9 @@ class MaterialSource(ApiModel):
     number: int = Field(ge=1)
     file_id: UUID
     filename: str
-    page: int = Field(ge=1)
+    page: int | None = Field(default=None, ge=1)
+    start_ms: int | None = Field(default=None, ge=0)
+    end_ms: int | None = Field(default=None, ge=0)
     excerpt: str
 
 

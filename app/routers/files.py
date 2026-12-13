@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
@@ -11,6 +12,7 @@ from fastapi import (
     UploadFile,
     status,
 )
+from fastapi.responses import FileResponse
 from sqlalchemy import delete, select
 from sqlalchemy.orm import selectinload
 
@@ -19,7 +21,7 @@ from app.models import Deadline, DocumentFile, Subject, deadline_related_files
 from app.schemas import DeadlineOut, FileCard, FileOut, SummaryOut
 from app.security import CurrentUser, DatabaseSession
 from app.services.processing import process_file
-from app.services.storage import delete_file, save_upload
+from app.services.storage import MEDIA_TYPES, UploadTooLarge, delete_file, save_upload
 
 router = APIRouter(tags=["Files"])
 AppSettings = Annotated[Settings, Depends(get_settings)]
@@ -34,12 +36,15 @@ async def get_owned_subject(subject_id: UUID, db: DatabaseSession, user_id: UUID
     return subject
 
 
-async def get_owned_file(file_id: UUID, db: DatabaseSession, user_id: UUID) -> DocumentFile:
-    document = await db.scalar(
+async def get_owned_file(
+    file_id: UUID, db: DatabaseSession, user_id: UUID, *, lock: bool = False
+) -> DocumentFile:
+    query = (
         select(DocumentFile)
         .join(Subject)
         .where(DocumentFile.id == file_id, Subject.user_id == user_id)
     )
+    document = await db.scalar(query.with_for_update(of=DocumentFile) if lock else query)
     if document is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found")
     return document
@@ -71,8 +76,13 @@ async def list_subject_files(
     status_code=status.HTTP_202_ACCEPTED,
     operation_id="uploadSubjectFile",
     responses={
-        status.HTTP_400_BAD_REQUEST: {"description": "File must have a .pdf extension"},
+        status.HTTP_400_BAD_REQUEST: {
+            "description": "Supported extensions: .pdf, .mp3, .wav, .m4a, .mp4, .webm"
+        },
         status.HTTP_404_NOT_FOUND: {"description": "Subject not found"},
+        status.HTTP_413_REQUEST_ENTITY_TOO_LARGE: {
+            "description": "File exceeds the upload limit for its format"
+        },
         status.HTTP_415_UNSUPPORTED_MEDIA_TYPE: {"description": "Unsupported media type"},
     },
 )
@@ -86,20 +96,27 @@ async def upload_subject_file(
 ) -> DocumentFile:
     await get_owned_subject(id, db, current_user.id)
     filename = file.filename
-    if filename is None or not filename.lower().endswith(".pdf"):
+    suffix = Path(filename or "").suffix.lower()
+    if filename is None or suffix not in MEDIA_TYPES:
         await file.close()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="File must have a .pdf extension",
+            detail="Supported extensions: .pdf, .mp3, .wav, .m4a, .mp4, .webm",
         )
-    if file.content_type != "application/pdf":
+    media_types = MEDIA_TYPES[suffix]
+    if suffix != ".pdf":
+        media_types += ("application/octet-stream",)
+    if (file.content_type or "").lower() not in media_types:
         await file.close()
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail="Only application/pdf uploads are supported",
+            detail="Unsupported media type for file extension",
         )
 
-    storage_key = await save_upload(file, settings.storage_path)
+    try:
+        storage_key = await save_upload(file, settings.storage_path)
+    except UploadTooLarge as error:
+        raise HTTPException(413, str(error)) from error
     document = DocumentFile(subject_id=id, filename=filename, storage_key=storage_key)
     db.add(document)
     try:
@@ -154,7 +171,9 @@ async def reprocess_file(
     db: DatabaseSession,
     current_user: CurrentUser,
 ) -> Response:
-    document = await get_owned_file(id, db, current_user.id)
+    document = await get_owned_file(id, db, current_user.id, lock=True)
+    if document.status == "processing":
+        return Response(status_code=status.HTTP_202_ACCEPTED)
     agent_deadlines = (Deadline.file_id == document.id, Deadline.is_manual.is_(False))
     deadline_ids = select(Deadline.id).where(*agent_deadlines)
     await db.execute(
@@ -170,3 +189,22 @@ async def reprocess_file(
 
     background_tasks.add_task(process_file, document.id)
     return Response(status_code=status.HTTP_202_ACCEPTED)
+
+
+@router.get(
+    "/api/files/{id}/source",
+    response_class=FileResponse,
+    operation_id="getFileSource",
+)
+async def get_file_source(
+    id: UUID, db: DatabaseSession, current_user: CurrentUser, settings: AppSettings
+) -> FileResponse:
+    document = await get_owned_file(id, db, current_user.id)
+    path = settings.storage_path / document.storage_key
+    if not path.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Source file not found")
+    return FileResponse(
+        path,
+        media_type=MEDIA_TYPES[Path(document.filename).suffix.lower()][0],
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )

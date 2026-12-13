@@ -41,6 +41,7 @@ async def create_subject(
 @router.post(
     "/{id}/questions",
     response_model=MaterialAnswer,
+    response_model_exclude_unset=True,
     operation_id="askSubjectMaterials",
     responses={
         404: {"description": "Subject not found"},

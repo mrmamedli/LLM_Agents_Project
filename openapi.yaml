@@ -3,7 +3,7 @@ info:
   title: API учебных документов и дедлайнов
   version: 1.0.0
   description: |
-    API для загрузки PDF, просмотра результатов фоновой обработки и управления дедлайнами.
+    API для загрузки учебных материалов, просмотра результатов фоновой обработки и управления дедлайнами.
     Сессия передаётся в заголовке `Cookie: session_id=...`.
 servers:
   - url: /
@@ -168,7 +168,7 @@ paths:
     post:
       tags: [Subjects]
       operationId: askSubjectMaterials
-      summary: Задать вопрос по PDF указанного предмета
+      summary: Задать вопрос по материалам указанного предмета
       requestBody:
         required: true
         content:
@@ -211,10 +211,10 @@ paths:
     post:
       tags: [Files]
       operationId: uploadSubjectFile
-      summary: Загрузить PDF и запустить фоновую обработку
+      summary: Загрузить учебный файл и запустить фоновую обработку
       description: |
-        Сервер сохраняет PDF, создаёт запись со статусом `uploaded` и запускает
-        `agent.processor.process_file(file_id)` через BackgroundTasks.
+        Сервер сохраняет файл, создаёт запись со статусом `uploaded` и запускает
+        фоновое извлечение текста и анализ.
       requestBody:
         required: true
         content:
@@ -226,10 +226,7 @@ paths:
                 file:
                   type: string
                   format: binary
-                  description: PDF-файл с расширением .pdf
-            encoding:
-              file:
-                contentType: application/pdf
+                  description: PDF до 50 МиБ или запись MP3, WAV, M4A, MP4, WebM до 1 ГиБ
       responses:
         '202':
           description: Файл сохранён, обработка запущена
@@ -238,9 +235,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/FileOut'
         '400':
-          description: Загружен файл без расширения .pdf
+          description: Неподдерживаемое расширение файла
         '404':
           description: Предмет не найден
+        '413':
+          description: Превышен лимит размера для формата файла
         '415':
           description: Неподдерживаемый тип файла
   /api/files/{id}:
@@ -257,6 +256,33 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/FileCard'
+        '404':
+          description: Файл не найден
+  /api/files/{id}/source:
+    parameters:
+      - $ref: '#/components/parameters/FileId'
+    get:
+      tags: [Files]
+      operationId: getFileSource
+      summary: Открыть исходный файл
+      responses:
+        '200':
+          description: Исходный PDF, аудио или видео
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+            audio/mpeg:
+              schema: {type: string, format: binary}
+            audio/wav:
+              schema: {type: string, format: binary}
+            audio/mp4:
+              schema: {type: string, format: binary}
+            video/mp4:
+              schema: {type: string, format: binary}
+            video/webm:
+              schema: {type: string, format: binary}
+        '206':
+          description: Запрошенный диапазон байтов файла
         '404':
           description: Файл не найден
   /api/files/{id}/reprocess:
@@ -475,10 +501,10 @@ components:
         unreadable_files:
           type: integer
           minimum: 0
-          description: Количество PDF, из которых не удалось получить текст.
+          description: Количество файлов, из которых не удалось получить текст.
     MaterialSource:
       type: object
-      required: [number, file_id, filename, page, excerpt]
+      required: [number, file_id, filename, excerpt]
       properties:
         number:
           type: integer
@@ -491,6 +517,14 @@ components:
         page:
           type: integer
           minimum: 1
+        start_ms:
+          type: integer
+          minimum: 0
+          description: Начало фрагмента записи в миллисекундах
+        end_ms:
+          type: integer
+          minimum: 0
+          description: Конец фрагмента записи в миллисекундах
         excerpt:
           type: string
     FileOut:
@@ -562,7 +596,13 @@ components:
         source_page:
           type: [integer, 'null']
           minimum: 1
-          description: Номер страницы PDF, начиная с 1; null у дедлайна, добавленного вручную.
+          description: Номер страницы PDF, начиная с 1.
+        source_start_ms:
+          type: [integer, 'null']
+          minimum: 0
+        source_end_ms:
+          type: [integer, 'null']
+          minimum: 0
         source_quote:
           type: [string, 'null']
         status:

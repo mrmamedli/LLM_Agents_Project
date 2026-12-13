@@ -24,10 +24,14 @@ langchain-community = "^0.4.2"
 langchain-experimental = "^0.4.2"
 langchain-openai = "^1.7.2"
 pymupdf = "^2.0"
+faster-whisper = "1.2.1"
+av = ">=18.1.1,<19" # Faster Whisper still uses metadata_errors.
+numpy = "^2.0"
 python-dotenv = "^1.2.4"
 
 [tool.poetry.group.dev.dependencies]
 aiosqlite = "^0.21.0"
+jiwer = "^4.0"
 httpx = "^0.28.0"
 mypy = "^1.14.0"
 pytest = "^8.3.0"

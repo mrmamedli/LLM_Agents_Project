@@ -2,12 +2,13 @@ import json
 import logging
 import re
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass
 from math import log1p
 from pathlib import Path
 from uuid import UUID
 
-import pymupdf
+from anyio import CapacityLimiter, to_thread
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from openai import OpenAIError
@@ -20,11 +21,13 @@ from app.agent.config import get_settings
 from app.agent.pdf_reader import iter_page_text
 from app.models import DocumentFile, MaterialPassage
 from app.schemas import MaterialAnswer, MaterialSource
+from app.services.audio_reader import iter_audio_passages
 
 logger = logging.getLogger(__name__)
 PASSAGE_LENGTH = 900
 PASSAGE_OVERLAP = 150
 MAX_SOURCES = 6
+_extraction_slots = CapacityLimiter(1)
 NO_EVIDENCE = "НЕДОСТАТОЧНО_ДАННЫХ"
 WORDS = re.compile(r"[^\W_]+")
 CITATIONS = re.compile(r"\[([0-9]+)\]")
@@ -46,33 +49,54 @@ with exactly {NO_EVIDENCE}.
 class Passage:
     file_id: UUID
     filename: str
-    page: int
+    page: int | None
     text: str
+    start_ms: int | None = None
+    end_ms: int | None = None
 
 
 class MaterialModelUnavailable(Exception):
     """The configured chat model could not answer the request."""
 
 
-def index_pdf(path: Path) -> list[MaterialPassage]:
-    passages: list[MaterialPassage] = []
-    for page, text in iter_page_text(path):
-        text = " ".join(text.replace("\x00", "").split())
-        start = 0
-        while start < len(text):
-            end = start + PASSAGE_LENGTH
-            if end < len(text):
-                space = text.rfind(" ", end - PASSAGE_OVERLAP, end)
-                if space != -1:
-                    end = space
-            passages.append({"page": page, "text": text[start:end].strip()})
-            if end >= len(text):
-                break
-            start = end - PASSAGE_OVERLAP
-            space = text.find(" ", start, end)
+def split_passage(item: MaterialPassage, *, overlap: int) -> Iterator[MaterialPassage]:
+    text = " ".join(item["text"].replace("\x00", "").split())
+    start = 0
+    while start < len(text):
+        end = start + PASSAGE_LENGTH
+        if end < len(text) and overlap:
+            space = text.rfind(" ", end - overlap, end)
             if space != -1:
-                start = space + 1
-    return passages
+                end = space
+        yield {**item, "text": text[start:end].strip()}
+        if end >= len(text):
+            break
+        start = end - overlap
+        space = text.find(" ", start, end)
+        if space != -1:
+            start = space + 1
+
+
+def index_pdf(path: Path) -> list[MaterialPassage]:
+    return [
+        item
+        for page, text in iter_page_text(path)
+        for item in split_passage({"page": page, "text": text}, overlap=PASSAGE_OVERLAP)
+    ]
+
+
+def index_material(path: Path) -> list[MaterialPassage]:
+    if path.suffix.lower() == ".pdf":
+        return index_pdf(path)
+    return [
+        item
+        for passage in iter_audio_passages(path, PASSAGE_LENGTH)
+        for item in split_passage(passage, overlap=0)
+    ]
+
+
+async def extract_passages(path: Path) -> list[MaterialPassage]:
+    return await to_thread.run_sync(index_material, path, limiter=_extraction_slots)
 
 
 def search_terms(text: str) -> list[str]:
@@ -142,15 +166,26 @@ async def load_passages(
     for file_id, filename, storage_key, stored in files:
         if stored is None:
             try:
-                stored = await run_in_threadpool(index_pdf, storage / storage_key)
-            except (OSError, ValueError, RuntimeError, pymupdf.FileDataError):
+                stored = await extract_passages(storage / storage_key)
+            except Exception:
                 logger.warning("Could not index file %s", file_id, exc_info=True)
                 unreadable += 1
                 continue
-            newly_indexed[file_id] = stored
+            if stored:
+                newly_indexed[file_id] = stored
         if not stored:
             unreadable += 1
-        passages.extend(Passage(file_id, filename, item["page"], item["text"]) for item in stored)
+        passages.extend(
+            Passage(
+                file_id,
+                filename,
+                item.get("page"),
+                item["text"],
+                item.get("start_ms"),
+                item.get("end_ms"),
+            )
+            for item in stored
+        )
 
     if newly_indexed:
         for file_id, stored in newly_indexed.items():
@@ -181,7 +216,7 @@ async def generate_answer(question: str, sources: list[MaterialSource]) -> str:
                 {
                     "number": source.number,
                     "filename": source.filename,
-                    "page": source.page,
+                    **source.model_dump(include={"page", "start_ms", "end_ms"}, exclude_none=True),
                     "text": source.excerpt,
                 }
                 for source in sources
@@ -206,7 +241,11 @@ async def answer_question(
             number=number,
             file_id=passage.file_id,
             filename=passage.filename,
-            page=passage.page,
+            **(
+                {"page": passage.page}
+                if passage.page is not None
+                else {"start_ms": passage.start_ms, "end_ms": passage.end_ms}
+            ),
             excerpt=passage.text,
         )
         for number, passage in enumerate(retrieved, start=1)

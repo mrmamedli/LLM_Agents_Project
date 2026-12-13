@@ -1,5 +1,5 @@
 # LLM_Agents_Project
-StudyHub manages study PDFs, answers questions about course materials, tracks
+StudyHub manages study PDFs and audio recordings, answers questions about course materials, tracks
 deadlines and exports an iCalendar feed. The HTTP contract is defined in
 [`openapi.yaml`](openapi.yaml).
 
@@ -67,36 +67,68 @@ The stack contains four services:
 - `database` runs PostgreSQL 17;
 - `ollama` serves the local `qwen2.5:latest` chat model.
 
-Uploaded PDFs and database data are stored in the `uploads` and `postgres_data`
+Uploaded files and database data are stored in the `uploads` and `postgres_data`
 named volumes. The backend and database are not published to the host. Change
 `APP_PORT` in `.env` to publish the frontend on a different port.
 
 ### Questions about study materials
 
-1. Open a subject, upload a PDF with selectable text, then ask a question in
-   **Вопросы по материалам**. For example, if a lecture defines gradient
-   descent, ask **Что такое градиентный спуск?**
-2. The first question reads all pages of PDFs that have yet to be indexed,
-   including uploads from before the migration. StudyHub stores overlapping
-   text passages with their page numbers in PostgreSQL, independently of
-   summary and deadline processing.
-3. BM25 ranks passages from the selected subject using word and prefix
-   matches. Up to six fragments go to the chat model. The answer displays
-   references with the PDF name, page number and passage. If the materials
-   provide insufficient evidence, the API returns `answer: null`.
+1. Upload a PDF (up to 50 MiB) or an MP3, WAV, M4A, MP4 or WebM recording
+   (up to 1 GiB). PyMuPDF and Tesseract (`rus+eng`) read PDF pages.
+   For recordings PyAV decodes the first audio track in bounded windows,
+   and Faster Whisper `small` transcribes it locally on CPU in INT8.
+2. StudyHub indexes passages in PostgreSQL with their original page numbers
+   or recording timestamps. It keeps uploaded originals in the uploads volume
+   so timestamp links can open the same video or audio. A video without an
+   audio track receives a processing error with an explanation. Background
+   analysis reuses passages to build the summary and extract deadlines in
+   bounded batches. The question endpoint can build a missing index on demand.
+3. In **Вопросы по материалам**, BM25 ranks passages within the selected
+   subject and sends up to six to the chat model. Sources link directly to the
+   matching page or recording time. A question with insufficient evidence
+   returns `answer: null`.
 
 The authenticated API is `POST /api/subjects/{id}/questions` with a JSON body
 such as `{"question":"Что такое градиентный спуск?"}`. The response fields are
-`answer`, `sources` and `unreadable_files`. Scanned PDFs require OCR before upload.
-BM25 retrieves by word overlap, so a question that uses terms from the PDFs is
-more likely to find the relevant passages.
+`answer`, `sources` and `unreadable_files`. Migration `20261021_0004` clears
+derived passage caches so older PDFs can be indexed with OCR on their next use.
+
+Docker installs the OCR language packs. For a backend running on the host,
+install the English and Russian Tesseract language data and set
+`TESSDATA_PREFIX` to the directory containing the trained data if needed.
+Faster Whisper downloads its weights on first audio use. Compose stores them
+in the `model_cache` volume. Leave `ASR_LANGUAGE` empty for automatic language
+detection, or set it to `ru` for explicitly Russian recordings.
+
+#### Transcription adapters and ADR-001 evaluation
+
+`SpeechRecognizer` exposes one operation, `transcribe(path)`, and yields ordered
+`SpeechSegment(text, start_ms, end_ms)` records with timestamps relative to
+playback. `get_speech_recognizer()` selects the local Faster Whisper adapter.
+An external adapter can implement this contract and handle upload, polling and
+response conversion inside its own implementation. The RAG index consumes the
+same normalized segments from either adapter.
+
+After `poetry install` and the initial model download, use a recording and its
+manually verified UTF-8 transcript:
+
+```bash
+poetry run python -m app.services.asr_benchmark lecture.mp4 reference.txt --language ru
+```
+
+The benchmark reports WER (word error rate) and RTF (processing seconds divided
+by recording seconds). WER ignores punctuation, capitalization and the
+difference between е and ё. RTF includes decoding, inference and local
+model initialization. Cache the weights before timing and record hardware,
+model, threads and file format when comparing runs. Use typical Russian lecture
+recordings, including a 90-minute sample, for acceptance measurements.
 
 Docker Compose uses the local Ollama service by default. For a backend running
 directly on the host, start Ollama with `docker compose up -d ollama` alongside
 the database. To use another OpenAI-compatible provider, set `OPENAI_API_KEY`,
 `MODEL_NAME` and `DOCKER_OPENAI_BASE_URL` for Compose or `OPENAI_BASE_URL` for
-local development. That provider receives the question and the retrieved
-passages.
+local development. That provider receives the question and retrieved passages for RAG, and
+extracted text in batches for summaries and deadlines.
 
 ### Email behavior
 
