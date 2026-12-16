@@ -169,6 +169,7 @@ paths:
       tags: [Subjects]
       operationId: askSubjectMaterials
       summary: Задать вопрос по материалам указанного предмета
+      description: Используются только сохранённые фрагменты. Запрос не запускает обработку файлов.
       requestBody:
         required: true
         content:
@@ -213,8 +214,8 @@ paths:
       operationId: uploadSubjectFile
       summary: Загрузить учебный файл и запустить фоновую обработку
       description: |
-        Сервер сохраняет файл, создаёт запись со статусом `uploaded` и запускает
-        фоновое извлечение текста и анализ.
+        Сервер сохраняет файл со статусом `uploaded` в очереди PostgreSQL.
+        Воркер извлекает текст и анализирует его после получения задания.
       requestBody:
         required: true
         content:
@@ -229,7 +230,7 @@ paths:
                   description: PDF до 50 МиБ или запись MP3, WAV, M4A, MP4, WebM до 1 ГиБ
       responses:
         '202':
-          description: Файл сохранён, обработка запущена
+          description: Файл сохранён и поставлен в очередь
           content:
             application/json:
               schema:
@@ -292,10 +293,10 @@ paths:
       tags: [Files]
       operationId: reprocessFile
       summary: Запустить повторную обработку файла
-      description: Предыдущие результаты очищаются перед запуском фоновой обработки.
+      description: Предыдущие результаты очищаются при постановке в очередь. Активная обработка продолжается.
       responses:
         '202':
-          description: Повторная обработка запущена
+          description: Файл в очереди или уже обрабатывается
         '404':
           description: Файл не найден
   /api/deadlines:
@@ -501,7 +502,7 @@ components:
         unreadable_files:
           type: integer
           minimum: 0
-          description: Количество файлов, из которых не удалось получить текст.
+          description: Количество файлов без текста, исключая ожидающие и обрабатываемые.
     MaterialSource:
       type: object
       required: [number, file_id, filename, excerpt]
@@ -541,7 +542,8 @@ components:
           type: string
         status:
           type: string
-          description: Статус обработки; после загрузки равен `uploaded`.
+          enum: [uploaded, processing, processed, failed]
+          description: Очередь (uploaded), обработка (processing), успех (processed) или ошибка (failed).
           examples: [uploaded]
         doc_type:
           type: [string, 'null']
@@ -606,7 +608,7 @@ components:
         source_quote:
           type: [string, 'null']
         status:
-          type: string
+          $ref: '#/components/schemas/DeadlineStatus'
         is_manual:
           type: boolean
           description: Дедлайн добавлен пользователем вручную, а не найден агентом.
@@ -652,6 +654,9 @@ components:
           items:
             type: string
             minLength: 1
+    DeadlineStatus:
+      type: string
+      enum: [confirmed, detected, needs_confirmation, undefined]
     DeadlineUpdate:
       type: object
       required: [due_date, status]
@@ -659,4 +664,4 @@ components:
         due_date:
           type: [string, 'null']
         status:
-          type: string
+          $ref: '#/components/schemas/DeadlineStatus'

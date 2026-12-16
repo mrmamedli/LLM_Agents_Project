@@ -1,0 +1,237 @@
+import asyncio
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from unittest.mock import AsyncMock, Mock
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import select, update
+
+from app.config import get_settings
+from app.llm_worker import run_analysis
+from app.models import DocumentFile
+from app.processing_worker import run_extraction
+from app.services import extraction, processing
+from app.services.file_queue import Job, Sessions, claim, publish_passages, renew
+from app.statuses import FileStatus, ProcessingStage
+from tests.conftest import AuthorizedSession
+from tests.test_files import create_document, create_subject
+
+
+async def expire(sessions: Sessions, job: Job) -> None:
+    async with sessions.begin() as db:
+        await db.execute(
+            update(DocumentFile)
+            .where(DocumentFile.id == job.file_id)
+            .values(lease_until=datetime.now(UTC) - timedelta(minutes=5))
+        )
+
+
+@pytest.mark.usefixtures("database")
+async def test_claim_renew_and_exhaust_crash_retries(
+    test_session_factory: Sessions, authorized_session: AuthorizedSession
+) -> None:
+    sessions = test_session_factory
+    subject = await create_subject(sessions, authorized_session.user.id)
+    doc = await create_document(sessions, subject.id)
+    max_attempts = get_settings().worker_max_attempts
+    for _ in range(max_attempts):
+        job = await claim(sessions, ProcessingStage.EXTRACTION)
+        assert job is not None and job.file_id == doc.id
+        assert await claim(sessions, ProcessingStage.EXTRACTION) is None
+        assert await renew(sessions, job)
+        await expire(sessions, job)
+        assert not await renew(sessions, job)
+    assert await claim(sessions, ProcessingStage.EXTRACTION) is None
+    async with sessions() as db:
+        row = await db.get(DocumentFile, doc.id)
+        assert row and row.status == FileStatus.FAILED and row.error
+        assert row.attempts == max_attempts and row.lease_until is None
+
+
+@pytest.mark.usefixtures("database")
+@pytest.mark.parametrize("old_worker_fails", [False, True])
+async def test_stale_worker_cannot_overwrite_recovered_job(
+    test_session_factory: Sessions,
+    authorized_session: AuthorizedSession,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    old_worker_fails: bool,
+) -> None:
+    sessions = test_session_factory
+    subject = await create_subject(sessions, authorized_session.user.id)
+    doc = await create_document(sessions, subject.id)
+    extract = Mock(return_value=[{"text": "source", "page": 1}])
+    monkeypatch.setattr(extraction, "index_material", extract)
+    assert await run_extraction(sessions, tmp_path)
+    started, finish = asyncio.Event(), asyncio.Event()
+
+    async def delayed_analysis(*_: object) -> tuple[str, str, list[str], list[object]]:
+        started.set()
+        await finish.wait()
+        if old_worker_fails:
+            raise RuntimeError("stale failure")
+        return "lecture", "stale", [], []
+
+    monkeypatch.setattr(processing, "analyse", delayed_analysis)
+    async with asyncio.TaskGroup() as group:
+        group.create_task(run_analysis(sessions))
+        try:
+            await asyncio.wait_for(started.wait(), timeout=5)
+            async with sessions() as db:
+                row = await db.get(DocumentFile, doc.id)
+                assert row and row.run_id and row.attempts == 1
+                job = Job(doc.id, row.run_id, ProcessingStage.ANALYSIS)
+            await expire(sessions, job)
+            monkeypatch.setattr(
+                processing, "analyse", AsyncMock(return_value=("lecture", "new", [], []))
+            )
+            assert await run_analysis(sessions)
+            assert not await renew(sessions, job)
+        finally:
+            finish.set()
+    extract.assert_called_once()
+    async with sessions() as db:
+        row = await db.get(DocumentFile, doc.id)
+        assert row and row.status == FileStatus.PROCESSED and row.run_id != job.run_id
+        assert row.summary_text == "new" and row.error is None
+        assert row.lease_until is None and row.attempts == 2
+
+
+async def test_agent_and_reprocess_share_one_job(
+    client: AsyncClient, authorized_session: AuthorizedSession, test_session_factory: Sessions
+) -> None:
+    subject = await create_subject(test_session_factory, authorized_session.user.id)
+    doc = await create_document(test_session_factory, subject.id, status=FileStatus.PROCESSED)
+    headers = authorized_session.headers
+    payload = {"file_id": str(doc.id)}
+    response = await client.post("/api/agent/run", json=payload, headers=headers)
+    assert response.status_code == 202 and response.json()["status"] == "queued"
+    job = await claim(test_session_factory, ProcessingStage.EXTRACTION)
+    assert job is not None
+    again = await client.post("/api/agent/run", json=payload, headers=headers)
+    assert again.json()["status"] == "processing"
+    assert (await client.post(f"/api/files/{doc.id}/reprocess", headers=headers)).status_code == 202
+    assert await claim(test_session_factory, ProcessingStage.EXTRACTION) is None
+    assert await renew(test_session_factory, job)
+
+
+async def test_sync_agent_waits_for_worker(
+    client: AsyncClient,
+    authorized_session: AuthorizedSession,
+    test_session_factory: Sessions,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    subject = await create_subject(test_session_factory, authorized_session.user.id)
+    doc = await create_document(test_session_factory, subject.id, status=FileStatus.PROCESSED)
+    monkeypatch.setattr(
+        extraction, "index_material", Mock(return_value=[{"text": "sample", "page": 1}])
+    )
+    monkeypatch.setattr(
+        processing, "analyse", AsyncMock(return_value=("lecture", "summary", [], []))
+    )
+
+    async def worker() -> None:
+        while not await run_extraction(test_session_factory, tmp_path):
+            await asyncio.sleep(0.05)
+        assert await run_analysis(test_session_factory)
+
+    async with asyncio.timeout(5):
+        response, _ = await asyncio.gather(
+            client.post(
+                "/api/agent/run",
+                json={"file_id": str(doc.id), "sync": True},
+                headers=authorized_session.headers,
+            ),
+            worker(),
+        )
+    payload = response.json()
+    assert payload["status"] == "processed" and payload["run_id"]
+    assert payload["deadlines_saved"] == 0 and payload["summary_saved"]
+
+
+@pytest.mark.skipif(not get_settings().test_postgres_url, reason="requires PostgreSQL")
+async def test_postgres_workers_skip_locks_and_claim_once(
+    test_session_factory: Sessions,
+    authorized_session: AuthorizedSession,
+) -> None:
+    sessions = test_session_factory
+    subject = await create_subject(sessions, authorized_session.user.id)
+    first = await create_document(sessions, subject.id)
+    second = await create_document(sessions, subject.id)
+    async with sessions.begin() as db:
+        await db.scalar(select(DocumentFile).where(DocumentFile.id == first.id).with_for_update())
+        job = await asyncio.wait_for(claim(sessions, ProcessingStage.EXTRACTION), timeout=5)
+        assert job is not None and job.file_id == second.id
+        assert await renew(sessions, job)
+    claims = await asyncio.gather(*(claim(sessions, ProcessingStage.EXTRACTION) for _ in range(6)))
+    assert [j.file_id for j in claims if j] == [first.id]
+    await expire(sessions, job)
+    recovered = await claim(sessions, ProcessingStage.EXTRACTION)
+    assert recovered and recovered.file_id == second.id and recovered != job
+    assert not await renew(sessions, job)
+
+
+async def test_analysis_failure_requeues_only_analysis(
+    client: AsyncClient,
+    test_session_factory: Sessions,
+    authorized_session: AuthorizedSession,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    sessions = test_session_factory
+    subject = await create_subject(sessions, authorized_session.user.id)
+    doc = await create_document(sessions, subject.id)
+    extract = Mock(return_value=[{"text": "source", "page": 1}])
+    monkeypatch.setattr(extraction, "index_material", extract)
+    monkeypatch.setattr(processing, "analyse", AsyncMock(side_effect=RuntimeError("model offline")))
+
+    assert await run_extraction(sessions, tmp_path)
+    async with sessions() as db:
+        row = await db.get(DocumentFile, doc.id)
+        assert row and row.status is FileStatus.PROCESSING
+        assert row.processing_stage is ProcessingStage.ANALYSIS
+        assert row.run_id is None and row.lease_until is None and row.attempts == 0
+    assert await run_analysis(sessions)
+    async with sessions() as db:
+        row = await db.get(DocumentFile, doc.id)
+        assert row and row.status is FileStatus.FAILED
+        assert row.processing_stage is ProcessingStage.ANALYSIS
+        assert row.error and row.attempts == 1
+
+    response = await client.post(
+        f"/api/files/{doc.id}/reprocess", headers=authorized_session.headers
+    )
+    assert response.status_code == 202
+    assert await claim(sessions, ProcessingStage.EXTRACTION) is None
+    monkeypatch.setattr(processing, "analyse", AsyncMock(return_value=("lecture", "ok", [], [])))
+    assert await run_analysis(sessions)
+    async with sessions() as db:
+        row = await db.get(DocumentFile, doc.id)
+        assert row and row.status is FileStatus.PROCESSED
+        assert row.attempts == 1 and row.processing_stage is None and row.error is None
+    extract.assert_called_once()
+
+
+async def test_expired_extractor_cannot_overwrite_passages_or_reset_llm_lease(
+    test_session_factory: Sessions,
+    authorized_session: AuthorizedSession,
+) -> None:
+    sessions = test_session_factory
+    subject = await create_subject(sessions, authorized_session.user.id)
+    doc = await create_document(sessions, subject.id)
+    first = await claim(sessions, ProcessingStage.EXTRACTION)
+    assert first
+    await expire(sessions, first)
+    second = await claim(sessions, ProcessingStage.EXTRACTION)
+    assert second and second.file_id == doc.id
+    await publish_passages(sessions, second, [{"text": "new", "page": 1}])
+    llm = await claim(sessions, ProcessingStage.ANALYSIS)
+    assert llm and llm.file_id == doc.id
+    await publish_passages(sessions, first, [{"text": "old", "page": 1}])
+    assert await renew(sessions, llm)
+    assert not await renew(sessions, first)
+    async with sessions() as db:
+        passages = await db.scalar(select(DocumentFile.material_passages))
+        assert passages == [{"text": "new", "page": 1}]

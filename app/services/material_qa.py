@@ -2,32 +2,23 @@ import json
 import logging
 import re
 from collections import Counter
-from collections.abc import Iterator
-from dataclasses import dataclass
 from math import log1p
-from pathlib import Path
+from typing import NamedTuple
 from uuid import UUID
 
-from anyio import CapacityLimiter, to_thread
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from openai import OpenAIError
-from pydantic import SecretStr
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
-from app.models import DocumentFile, MaterialPassage
+from app.config import get_settings
+from app.models import DocumentFile
 from app.schemas import MaterialAnswer, MaterialSource
-from app.services.audio_reader import iter_audio_passages
-from app.services.llm_config import get_llm_settings
-from app.services.pdf_reader import iter_page_text
+from app.statuses import FileStatus
 
 logger = logging.getLogger(__name__)
-PASSAGE_LENGTH = 900
-PASSAGE_OVERLAP = 150
-MAX_SOURCES = 6
-_extraction_slots = CapacityLimiter(1)
 NO_EVIDENCE = "НЕДОСТАТОЧНО_ДАННЫХ"
 WORDS = re.compile(r"[^\W_]+")
 CITATIONS = re.compile(r"\[([0-9]+)\]")
@@ -45,8 +36,7 @@ with exactly {NO_EVIDENCE}.
 """
 
 
-@dataclass(frozen=True)
-class Passage:
+class Passage(NamedTuple):
     file_id: UUID
     filename: str
     page: int | None
@@ -57,46 +47,6 @@ class Passage:
 
 class MaterialModelUnavailable(Exception):
     """The configured chat model could not answer the request."""
-
-
-def split_passage(item: MaterialPassage, *, overlap: int) -> Iterator[MaterialPassage]:
-    text = " ".join(item["text"].replace("\x00", "").split())
-    start = 0
-    while start < len(text):
-        end = start + PASSAGE_LENGTH
-        if end < len(text) and overlap:
-            space = text.rfind(" ", end - overlap, end)
-            if space != -1:
-                end = space
-        yield {**item, "text": text[start:end].strip()}
-        if end >= len(text):
-            break
-        start = end - overlap
-        space = text.find(" ", start, end)
-        if space != -1:
-            start = space + 1
-
-
-def index_pdf(path: Path) -> list[MaterialPassage]:
-    return [
-        item
-        for page, text in iter_page_text(path)
-        for item in split_passage({"page": page, "text": text}, overlap=PASSAGE_OVERLAP)
-    ]
-
-
-def index_material(path: Path) -> list[MaterialPassage]:
-    if path.suffix.lower() == ".pdf":
-        return index_pdf(path)
-    return [
-        item
-        for passage in iter_audio_passages(path, PASSAGE_LENGTH)
-        for item in split_passage(passage, overlap=0)
-    ]
-
-
-async def extract_passages(path: Path) -> list[MaterialPassage]:
-    return await to_thread.run_sync(index_material, path, limiter=_extraction_slots)
 
 
 def search_terms(text: str) -> list[str]:
@@ -139,42 +89,32 @@ def retrieve(question: str, passages: list[Passage]) -> list[Passage]:
         key=scores.__getitem__,
         reverse=True,
     )
-    return [passages[index] for index in ranked[:MAX_SOURCES]]
+    return [passages[index] for index in ranked[: get_settings().rag_max_sources]]
 
 
-async def load_passages(
-    db: AsyncSession, subject_id: UUID, storage: Path
-) -> tuple[list[Passage], int]:
+async def load_passages(db: AsyncSession, subject_id: UUID) -> tuple[list[Passage], int]:
     files = (
         await db.execute(
             select(
                 DocumentFile.id,
                 DocumentFile.filename,
-                DocumentFile.storage_key,
+                DocumentFile.status,
                 DocumentFile.material_passages,
             )
             .where(DocumentFile.subject_id == subject_id)
             .order_by(DocumentFile.created_at, DocumentFile.id)
         )
     ).all()
-    # Release the read transaction before extracting pages from disk.
+    # Release the read transaction before retrieval and model inference.
     await db.commit()
 
     passages: list[Passage] = []
-    newly_indexed: dict[UUID, list[MaterialPassage]] = {}
     unreadable = 0
-    for file_id, filename, storage_key, stored in files:
-        if stored is None:
-            try:
-                stored = await extract_passages(storage / storage_key)
-            except Exception:
-                logger.warning("Could not index file %s", file_id, exc_info=True)
-                unreadable += 1
-                continue
-            if stored:
-                newly_indexed[file_id] = stored
+    for file_id, filename, status, stored in files:
         if not stored:
-            unreadable += 1
+            if status not in (FileStatus.UPLOADED, FileStatus.PROCESSING):
+                unreadable += 1
+            continue
         passages.extend(
             Passage(
                 file_id,
@@ -187,28 +127,19 @@ async def load_passages(
             for item in stored
         )
 
-    if newly_indexed:
-        for file_id, stored in newly_indexed.items():
-            await db.execute(
-                update(DocumentFile)
-                .where(DocumentFile.id == file_id, DocumentFile.material_passages.is_(None))
-                .values(material_passages=stored)
-            )
-        await db.commit()
-
     return passages, unreadable
 
 
 async def generate_answer(question: str, sources: list[MaterialSource]) -> str:
     try:
-        settings = get_llm_settings()
+        settings = get_settings()
         model = ChatOpenAI(
             model=settings.model_name,
-            api_key=SecretStr(settings.api_key),
-            base_url=settings.base_url,
-            temperature=0,
-            timeout=90,
-            max_retries=0,
+            api_key=settings.require_openai_api_key(),
+            base_url=settings.openai_base_url,
+            temperature=settings.llm_temperature,
+            timeout=settings.llm_chat_timeout_seconds,
+            max_retries=settings.llm_chat_retries,
         )
         context = {
             "question": question,
@@ -231,10 +162,8 @@ async def generate_answer(question: str, sources: list[MaterialSource]) -> str:
     return result.text.strip()
 
 
-async def answer_question(
-    db: AsyncSession, subject_id: UUID, storage: Path, question: str
-) -> MaterialAnswer:
-    passages, unreadable = await load_passages(db, subject_id, storage)
+async def answer_question(db: AsyncSession, subject_id: UUID, question: str) -> MaterialAnswer:
+    passages, unreadable = await load_passages(db, subject_id)
     retrieved = await run_in_threadpool(retrieve, question, passages)
     sources = [
         MaterialSource(

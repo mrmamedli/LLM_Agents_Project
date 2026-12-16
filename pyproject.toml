@@ -24,7 +24,6 @@ pymupdf = "^2.0"
 faster-whisper = "1.2.1"
 av = ">=18.1.1,<19" # Faster Whisper still uses metadata_errors.
 numpy = "^2.0"
-python-dotenv = "^1.2.4"
 
 [tool.poetry.group.dev.dependencies]
 aiosqlite = "^0.21.0"
@@ -44,7 +43,9 @@ target-version = "py312"
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+preview = true
+explicit-preview-rules = true
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "PLC0415"]
 ignore = ["B008"]
 
 [tool.ruff.format]

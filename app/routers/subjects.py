@@ -1,10 +1,8 @@
-from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Response, status
 from sqlalchemy import select
 
-from app.config import Settings, get_settings
 from app.models import Subject
 from app.routers.files import get_owned_subject
 from app.schemas import MaterialAnswer, MaterialQuestion, SubjectCreate, SubjectOut
@@ -53,11 +51,10 @@ async def ask_subject_materials(
     payload: MaterialQuestion,
     db: DatabaseSession,
     current_user: CurrentUser,
-    settings: Annotated[Settings, Depends(get_settings)],
 ) -> MaterialAnswer:
     await get_owned_subject(id, db, current_user.id)
     try:
-        return await answer_question(db, id, settings.storage_path, payload.question)
+        return await answer_question(db, id, payload.question)
     except MaterialModelUnavailable as error:
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "Chat model unavailable"

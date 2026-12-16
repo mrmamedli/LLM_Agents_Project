@@ -1,28 +1,19 @@
 """Generate study notes and deadlines from the same passages used by RAG."""
 
 import json
-import logging
 from collections.abc import Iterator
 from datetime import date
-from uuid import UUID, uuid4
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
-from pydantic import BaseModel, Field, SecretStr
-from sqlalchemy import delete, select, update
-from sqlalchemy.orm import undefer
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, select
 
 from app.config import get_settings
-from app.db import SessionLocal
 from app.models import Deadline, DocumentFile, MaterialPassage, deadline_related_files
+from app.statuses import DeadlineStatus, FileStatus
 
-from .asr import UnreadableRecording
-from .llm_config import get_llm_settings
-from .material_qa import extract_passages
-
-logger = logging.getLogger(__name__)
-BATCH_CHARS = 10_000
-BATCH_PASSAGES = 30
+from .file_queue import Job, Sessions
 
 
 class ExtractedDeadline(BaseModel):
@@ -42,11 +33,14 @@ class BatchAnalysis(BaseModel):
 
 
 def _batches(passages: list[MaterialPassage]) -> Iterator[dict[int, MaterialPassage]]:
+    settings = get_settings()
     batch: dict[int, MaterialPassage] = {}
     chars = 0
     for number, passage in enumerate(passages, start=1):
         size = len(passage["text"])
-        if batch and (chars + size > BATCH_CHARS or len(batch) >= BATCH_PASSAGES):
+        if batch and (
+            chars + size > settings.llm_batch_chars or len(batch) >= settings.llm_batch_passages
+        ):
             yield batch
             batch = {}
             chars = 0
@@ -69,14 +63,14 @@ def _location(passage: MaterialPassage) -> str:
 async def analyse(
     passages: list[MaterialPassage],
 ) -> tuple[str, str, list[str], list[tuple[ExtractedDeadline, MaterialPassage]]]:
-    settings = get_llm_settings()
+    settings = get_settings()
     model = ChatOpenAI(
         model=settings.model_name,
-        api_key=SecretStr(settings.api_key),
-        base_url=settings.base_url,
-        temperature=0,
-        timeout=120,
-        max_retries=1,
+        api_key=settings.require_openai_api_key(),
+        base_url=settings.openai_base_url,
+        temperature=settings.llm_temperature,
+        timeout=settings.llm_analysis_timeout_seconds,
+        max_retries=settings.llm_analysis_retries,
     )
     schema = json.dumps(BatchAnalysis.model_json_schema(), ensure_ascii=False)
     prompt = SystemMessage(
@@ -120,88 +114,47 @@ async def analyse(
     )
 
 
-async def process_file(file_id: UUID) -> dict[str, object]:
-    run_id = uuid4().hex[:12]
-    async with SessionLocal() as db:
-        claimed = await db.scalar(
-            update(DocumentFile)
-            .where(DocumentFile.id == file_id, DocumentFile.status == "uploaded")
-            .values(status="processing", error=None)
-            .returning(DocumentFile.id)
+async def analyse_file(sessions: Sessions, job: Job) -> None:
+    async with sessions() as db:
+        passages = await db.scalar(select(DocumentFile.material_passages).where(job.owned()))
+    if passages is None:
+        return
+    if not passages:
+        raise ValueError("No passages for analysis")
+    doc_type, summary, terms, deadlines = await analyse(passages)
+    async with sessions.begin() as db:
+        # Lock and verify the lease before touching any existing deadlines.
+        document = await db.scalar(select(DocumentFile).where(job.owned()).with_for_update())
+        if document is None:
+            return
+        automatic = (Deadline.file_id == job.file_id, Deadline.is_manual.is_(False))
+        await db.execute(
+            delete(deadline_related_files).where(
+                deadline_related_files.c.deadline_id.in_(select(Deadline.id).where(*automatic))
+            )
         )
-        await db.commit()
-        document = await db.get(
-            DocumentFile, file_id, options=[undefer(DocumentFile.material_passages)]
-        )
-        if claimed is None or document is None:
-            return {"status": document.status if document else "failed"}
-
-        try:
-            passages = document.material_passages
-            storage_key = document.storage_key
-            subject_id = document.subject_id
-            await db.commit()
-            if passages is None:
-                passages = await extract_passages(get_settings().storage_path / storage_key)
-                if passages:
-                    document.material_passages = passages
-                    await db.commit()
-            if not passages:
-                raise EmptyMaterial("Файл не содержит распознанного текста или речи.")
-            doc_type, summary, terms, deadlines = await analyse(passages)
-            automatic = (Deadline.file_id == file_id, Deadline.is_manual.is_(False))
-            await db.execute(
-                delete(deadline_related_files).where(
-                    deadline_related_files.c.deadline_id.in_(select(Deadline.id).where(*automatic))
+        await db.execute(delete(Deadline).where(*automatic))
+        for item, source in deadlines:
+            db.add(
+                Deadline(
+                    file_id=job.file_id,
+                    subject_id=document.subject_id,
+                    title=item.title,
+                    due_date=item.due_date.isoformat() if item.due_date else None,
+                    date_note=item.date_note,
+                    requirements=item.requirements,
+                    source_page=source.get("page"),
+                    source_start_ms=source.get("start_ms"),
+                    source_end_ms=source.get("end_ms"),
+                    source_quote=item.quote,
+                    status=DeadlineStatus.DETECTED
+                    if item.due_date
+                    else DeadlineStatus.NEEDS_CONFIRMATION,
                 )
             )
-            await db.execute(delete(Deadline).where(*automatic))
-            for item, source in deadlines:
-                db.add(
-                    Deadline(
-                        file_id=file_id,
-                        subject_id=subject_id,
-                        title=item.title,
-                        due_date=item.due_date.isoformat() if item.due_date else None,
-                        date_note=item.date_note,
-                        requirements=item.requirements,
-                        source_page=source.get("page"),
-                        source_start_ms=source.get("start_ms"),
-                        source_end_ms=source.get("end_ms"),
-                        source_quote=item.quote,
-                        status="detected" if item.due_date else "needs_confirmation",
-                    )
-                )
-            document.status = "processed"
-            document.doc_type = doc_type
-            document.summary_text = summary
-            document.summary_key_terms = terms
-            await db.commit()
-            return {
-                "run_id": run_id,
-                "status": "processed",
-                "deadlines_saved": len(deadlines),
-                "summary_saved": True,
-            }
-        except Exception as error:
-            logger.exception("Could not process file %s (run %s)", file_id, run_id)
-            await db.rollback()
-            message = (
-                str(error)
-                if isinstance(error, EmptyMaterial | UnreadableRecording)
-                else "Ошибка обработки файла. Попробуйте запустить обработку повторно."
-            )
-            await db.execute(
-                update(DocumentFile)
-                .where(DocumentFile.id == file_id)
-                .values(
-                    status="failed",
-                    error=message,
-                )
-            )
-            await db.commit()
-            return {"run_id": run_id, "status": "failed", "error": message}
-
-
-class EmptyMaterial(ValueError):
-    """The source did not contain usable text."""
+        document.status = FileStatus.PROCESSED
+        document.processing_stage = None
+        document.lease_until = None
+        document.doc_type = doc_type
+        document.summary_text = summary
+        document.summary_key_terms = terms

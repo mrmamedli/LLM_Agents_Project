@@ -4,7 +4,6 @@ from uuid import UUID
 
 from fastapi import (
     APIRouter,
-    BackgroundTasks,
     Depends,
     File,
     HTTPException,
@@ -20,8 +19,9 @@ from app.config import Settings, get_settings
 from app.models import Deadline, DocumentFile, Subject, deadline_related_files
 from app.schemas import DeadlineOut, FileCard, FileOut, SummaryOut
 from app.security import CurrentUser, DatabaseSession
-from app.services.processing import process_file
+from app.services.file_queue import enqueue
 from app.services.storage import MEDIA_TYPES, UploadTooLarge, delete_file, save_upload
+from app.statuses import FileStatus
 
 router = APIRouter(tags=["Files"])
 AppSettings = Annotated[Settings, Depends(get_settings)]
@@ -88,7 +88,6 @@ async def list_subject_files(
 )
 async def upload_subject_file(
     id: UUID,
-    background_tasks: BackgroundTasks,
     db: DatabaseSession,
     current_user: CurrentUser,
     settings: AppSettings,
@@ -114,7 +113,7 @@ async def upload_subject_file(
         )
 
     try:
-        storage_key = await save_upload(file, settings.storage_path)
+        storage_key = await save_upload(file, settings)
     except UploadTooLarge as error:
         raise HTTPException(413, str(error)) from error
     document = DocumentFile(subject_id=id, filename=filename, storage_key=storage_key)
@@ -126,7 +125,6 @@ async def upload_subject_file(
         delete_file(settings.storage_path, storage_key)
         raise
 
-    background_tasks.add_task(process_file, document.id)
     return document
 
 
@@ -167,12 +165,11 @@ async def get_file_card(id: UUID, db: DatabaseSession, current_user: CurrentUser
 )
 async def reprocess_file(
     id: UUID,
-    background_tasks: BackgroundTasks,
     db: DatabaseSession,
     current_user: CurrentUser,
 ) -> Response:
     document = await get_owned_file(id, db, current_user.id, lock=True)
-    if document.status == "processing":
+    if document.status == FileStatus.PROCESSING:
         return Response(status_code=status.HTTP_202_ACCEPTED)
     agent_deadlines = (Deadline.file_id == document.id, Deadline.is_manual.is_(False))
     deadline_ids = select(Deadline.id).where(*agent_deadlines)
@@ -180,14 +177,12 @@ async def reprocess_file(
         delete(deadline_related_files).where(deadline_related_files.c.deadline_id.in_(deadline_ids))
     )
     await db.execute(delete(Deadline).where(*agent_deadlines))
-    document.status = "uploaded"
+    await enqueue(db, document)
     document.doc_type = None
-    document.error = None
     document.summary_text = None
     document.summary_key_terms = None
     await db.commit()
 
-    background_tasks.add_task(process_file, document.id)
     return Response(status_code=status.HTTP_202_ACCEPTED)
 
 

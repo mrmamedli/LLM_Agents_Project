@@ -6,10 +6,11 @@ import pymupdf
 import pytest
 from httpx import AsyncClient
 
-from app.models import MaterialPassage
-from app.services import material_qa
+from app.config import Settings
+from app.processing_worker import run_extraction
+from app.services import material_qa, processing
 from app.services.material_qa import Passage
-from tests.conftest import AuthorizedSession, AuthorizedSessionFactory
+from tests.conftest import AuthorizedSession, AuthorizedSessionFactory, TestSessionFactory
 
 
 def pdf_with_text(path: Path, text: str, page_number: int = 1) -> bytes:
@@ -28,9 +29,11 @@ async def test_answers_from_pdf_beyond_page_twenty_and_reuses_index(
     authorized_session_factory: AuthorizedSessionFactory,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    test_session_factory: TestSessionFactory,
+    test_settings: Settings,
 ) -> None:
-    # Exercise lazy indexing for files uploaded before background processing existed.
-    monkeypatch.setattr("app.routers.files.process_file", AsyncMock())
+    analyse = AsyncMock()
+    monkeypatch.setattr(processing, "analyse", analyse)
     headers = authorized_session.headers
     subject = await client.post("/api/subjects", json={"name": "History"}, headers=headers)
     subject_url = f"/api/subjects/{subject.json()['id']}"
@@ -69,6 +72,13 @@ async def test_answers_from_pdf_beyond_page_twenty_and_reuses_index(
     assert (await client.post(url, json={"question": "  "}, headers=headers)).status_code == 422
     model.assert_not_awaited()
 
+    pending = await client.post(url, json=question, headers=headers)
+    assert pending.json() == {"answer": None, "sources": [], "unreadable_files": 0}
+    model.assert_not_awaited()
+    for _ in range(3):
+        assert await run_extraction(test_session_factory, test_settings.storage_path)
+    assert not await run_extraction(test_session_factory, test_settings.storage_path)
+
     response = await client.post(url, json=question, headers=headers)
     assert response.status_code == 200
     assert response.json() == {
@@ -84,21 +94,14 @@ async def test_answers_from_pdf_beyond_page_twenty_and_reuses_index(
         ],
         "unreadable_files": 1,
     }
+    analyse.assert_not_awaited()
     assert model.await_args is not None
     assert len(model.await_args.args[1]) == 1
 
-    paths: list[Path] = []
-    original_index = material_qa.index_pdf
-
-    def count_pdf_reads(path: Path) -> list[MaterialPassage]:
-        paths.append(path)
-        return original_index(path)
-
-    monkeypatch.setattr(material_qa, "index_pdf", count_pdf_reads)
     model.reset_mock()
     response = await client.post(url, json={"question": "What is photosynthesis?"}, headers=headers)
     assert response.json() == {"answer": None, "sources": [], "unreadable_files": 1}
-    assert len(paths) == 1  # Only the damaged PDF is retried.
+    assert not await run_extraction(test_session_factory, test_settings.storage_path)
     model.assert_not_awaited()
 
     model.return_value = "It happened in 1929 [99]."

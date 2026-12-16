@@ -1,22 +1,13 @@
-import os
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
+from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.pool import StaticPool
-
-os.environ.setdefault("DB_HOST", "localhost")
-os.environ.setdefault("DB_PORT", "5432")
-os.environ.setdefault("DB_USERNAME", "studyhub")
-os.environ.setdefault("DB_PASSWORD", "studyhub")
-os.environ.setdefault("DB_NAME", "studyhub")
-os.environ.setdefault("SMTP_HOST", "smtp.example.com")
-os.environ.setdefault("SMTP_PORT", "587")
-os.environ.setdefault("SMTP_FROM_EMAIL", "noreply@example.com")
+from sqlalchemy.schema import CreateSchema, DropSchema
 
 from app.config import Settings, get_settings
 from app.db import Base, get_db
@@ -27,8 +18,7 @@ from app.security import expires_in
 TestSessionFactory = async_sessionmaker[AsyncSession]
 
 
-@dataclass(frozen=True)
-class AuthorizedSession:
+class AuthorizedSession(NamedTuple):
     user: User
     token: str
     headers: dict[str, str]
@@ -36,26 +26,10 @@ class AuthorizedSession:
 
 AuthorizedSessionFactory = Callable[[str, str], Awaitable[AuthorizedSession]]
 
-test_engine = create_async_engine(
-    "sqlite+aiosqlite:///:memory:",
-    poolclass=StaticPool,
-)
-TestSession = async_sessionmaker(test_engine, expire_on_commit=False)
-
 
 @pytest.fixture
 def test_settings(tmp_path: Path) -> Settings:
-    return Settings(
-        database_host="localhost",
-        database_port=5432,
-        database_username="studyhub",
-        database_password="studyhub",
-        database_name="studyhub",
-        smtp_host="smtp.example.com",
-        smtp_port=587,
-        smtp_from_email="noreply@example.com",
-        storage_path=tmp_path / "uploads",
-    )
+    return get_settings().model_copy(update={"storage_path": tmp_path / "uploads"})
 
 
 @pytest.fixture
@@ -64,28 +38,45 @@ def test_app() -> FastAPI:
 
 
 @pytest.fixture
-def test_session_factory() -> TestSessionFactory:
-    return TestSession
-
-
-async def override_get_db() -> AsyncGenerator[AsyncSession, None]:
-    async with TestSession() as session:
-        yield session
+async def test_session_factory() -> AsyncGenerator[TestSessionFactory, None]:
+    url = get_settings().test_postgres_url
+    schema = f"studyhub_test_{uuid4().hex}"
+    if url:
+        engine = create_async_engine(
+            url.get_secret_value(), execution_options={"schema_translate_map": {None: schema}}
+        )
+    else:
+        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    try:
+        async with engine.begin() as conn:
+            if url:
+                await conn.execute(CreateSchema(schema))
+            await conn.run_sync(Base.metadata.create_all)
+        yield async_sessionmaker(engine, expire_on_commit=False)
+    finally:
+        if url:
+            async with engine.begin() as conn:
+                await conn.execute(DropSchema(schema, cascade=True, if_exists=True))
+        await engine.dispose()
 
 
 @pytest.fixture
-async def database(test_app: FastAPI, test_settings: Settings) -> AsyncGenerator[None, None]:
+async def database(
+    test_app: FastAPI, test_settings: Settings, test_session_factory: TestSessionFactory
+) -> AsyncGenerator[None, None]:
+    async def override_get_db() -> AsyncGenerator[AsyncSession, None]:
+        async with test_session_factory() as session:
+            yield session
+
     def override_get_settings() -> Settings:
         return test_settings
 
     test_app.dependency_overrides[get_db] = override_get_db
     test_app.dependency_overrides[get_settings] = override_get_settings
-    async with test_engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
-    yield
-    test_app.dependency_overrides.clear()
-    async with test_engine.begin() as connection:
-        await connection.run_sync(Base.metadata.drop_all)
+    try:
+        yield
+    finally:
+        test_app.dependency_overrides.clear()
 
 
 @pytest.fixture

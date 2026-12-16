@@ -7,8 +7,10 @@ import pytest
 from httpx import AsyncClient
 
 from app.config import Settings
+from app.llm_worker import run_analysis
 from app.models import MaterialPassage
-from app.services import material_qa, processing
+from app.processing_worker import run_extraction
+from app.services import extraction, material_qa, processing
 from app.services.processing import ExtractedDeadline, _batches
 from tests.conftest import AuthorizedSession, TestSessionFactory
 
@@ -56,10 +58,8 @@ async def test_recording_shares_passages_across_analysis_and_rag(
         quote=passage["text"],
     )
     analyse = AsyncMock(return_value=("lecture", "Study notes", [], [(deadline, passage)]))
-    monkeypatch.setattr(processing, "SessionLocal", test_session_factory)
-    monkeypatch.setattr(processing, "get_settings", lambda: test_settings)
     monkeypatch.setattr(processing, "analyse", analyse)
-    monkeypatch.setattr(material_qa, "iter_audio_passages", fake_audio)
+    monkeypatch.setattr(extraction, "iter_audio_passages", fake_audio)
     monkeypatch.setattr(
         material_qa, "generate_answer", AsyncMock(return_value="The deadline is 14 December [1].")
     )
@@ -77,7 +77,16 @@ async def test_recording_shares_passages_across_analysis_and_rag(
     file_id = uploaded.json()["id"]
     file_url = f"/api/files/{file_id}"
 
+    assert not extracted
+    assert not await run_analysis(test_session_factory)
+    assert await run_extraction(test_session_factory, test_settings.storage_path)
+    analyse.assert_not_awaited()
+    assert (await client.get(file_url, headers=headers)).json()["file"]["status"] == "processing"
+    assert await run_analysis(test_session_factory)
     assert (await client.post(f"{file_url}/reprocess", headers=headers)).status_code == 202
+    assert not await run_extraction(test_session_factory, test_settings.storage_path)
+    assert await run_analysis(test_session_factory)
+    assert not await run_analysis(test_session_factory)
     card = (await client.get(file_url, headers=headers)).json()
     assert card["file"]["status"] == "processed"
     assert card["summary"]["text"] == "Study notes"

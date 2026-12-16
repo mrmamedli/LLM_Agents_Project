@@ -4,9 +4,9 @@ from pathlib import Path
 from fastapi import UploadFile
 from starlette.concurrency import run_in_threadpool
 
+from app.config import Settings
+
 CHUNK_SIZE = 1024 * 1024
-MAX_PDF_MIB = 50
-MAX_RECORDING_MIB = 1024
 MEDIA_TYPES = {
     ".pdf": ("application/pdf",),
     ".mp3": ("audio/mpeg", "audio/mp3"),
@@ -21,12 +21,13 @@ class UploadTooLarge(ValueError):
     pass
 
 
-async def save_upload(upload: UploadFile, root: Path) -> str:
+async def save_upload(upload: UploadFile, settings: Settings) -> str:
+    root = settings.storage_path
     root.mkdir(parents=True, exist_ok=True)
     suffix = Path(upload.filename or "").suffix.lower()
     key = f"{uuid.uuid4()}{suffix}"
     target = root / key
-    max_mib = MAX_PDF_MIB if suffix == ".pdf" else MAX_RECORDING_MIB
+    max_mib = settings.max_pdf_mib if suffix == ".pdf" else settings.max_recording_mib
     size = 0
     try:
         with target.open("wb") as destination:

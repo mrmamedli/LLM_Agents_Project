@@ -1,6 +1,8 @@
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Self
+from zoneinfo import ZoneInfo
 
 from pydantic import EmailStr, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -9,17 +11,21 @@ from sqlalchemy import URL
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
         env_file_encoding="utf-8",
         validate_by_name=True,
         extra="ignore",
+        allow_inf_nan=False,
     )
 
+    # PostgreSQL
     database_host: str = Field(validation_alias="DB_HOST")
     database_port: int = Field(validation_alias="DB_PORT", ge=1, le=65535)
     database_username: str = Field(validation_alias="DB_USERNAME")
     database_password: SecretStr = Field(validation_alias="DB_PASSWORD")
     database_name: str = Field(validation_alias="DB_NAME")
+    test_postgres_url: SecretStr | None = None
+
+    # Authentication
     session_ttl_seconds: int = Field(
         default=60 * 60 * 24 * 30,
         validation_alias="SESSION_TTL_SECONDS",
@@ -31,6 +37,8 @@ class Settings(BaseSettings):
         gt=0,
     )
     cookie_secure: bool = Field(default=False, validation_alias="COOKIE_SECURE")
+
+    # Mail
     emails_enabled: bool = Field(default=True, validation_alias="EMAILS_ENABLED")
     smtp_host: str = Field(default="localhost", validation_alias="SMTP_HOST")
     smtp_port: int = Field(default=1025, validation_alias="SMTP_PORT", ge=1, le=65535)
@@ -46,19 +54,73 @@ class Settings(BaseSettings):
         validation_alias="SMTP_TIMEOUT_SECONDS",
         gt=0,
     )
-    asr_language: str = Field(default="", validation_alias="ASR_LANGUAGE")
-    storage_path: Path = Field(default=Path("uploads"), validation_alias="STORAGE_PATH")
 
-    @field_validator("smtp_username", "smtp_password", mode="before")
+    # Storage
+    storage_path: Path = Field(default=Path("uploads"), validation_alias="STORAGE_PATH")
+    max_pdf_mib: int = Field(default=50, gt=0)
+    max_recording_mib: int = Field(default=1024, gt=0)
+
+    # Queue and synchronous agent requests
+    worker_lease_seconds: int = Field(default=120, gt=0)
+    worker_poll_seconds: float = Field(default=1, gt=0)
+    worker_max_attempts: int = Field(default=3, gt=0)
+    agent_sync_timeout_seconds: float = Field(default=90, gt=0)
+    agent_poll_seconds: float = Field(default=1, gt=0)
+
+    # LLM and retrieval
+    openai_api_key: SecretStr | None = None
+    openai_base_url: str = Field(default="http://localhost:11434/v1", min_length=1)
+    model_name: str = Field(default="qwen2.5:latest", min_length=1)
+    llm_temperature: float = Field(default=0, ge=0, le=2)
+    llm_analysis_timeout_seconds: float = Field(default=120, gt=0)
+    llm_analysis_retries: int = Field(default=1, ge=0)
+    llm_chat_timeout_seconds: float = Field(default=90, gt=0)
+    llm_chat_retries: int = Field(default=0, ge=0)
+    llm_batch_chars: int = Field(default=10_000, gt=0)
+    llm_batch_passages: int = Field(default=30, gt=0)
+    rag_max_sources: int = Field(default=6, gt=0)
+
+    # Extraction and OCR
+    passage_length: int = Field(default=900, gt=0)
+    passage_overlap: int = Field(default=150, ge=0)
+    tessdata_prefix: str | None = None
+    ocr_language: str = Field(default="rus+eng", min_length=1)
+    ocr_dpi: int = Field(default=180, gt=0)
+
+    # Speech recognition
+    asr_language: str = Field(default="", validation_alias="ASR_LANGUAGE")
+    asr_model: str = Field(default="small", min_length=1)
+    asr_cpu_threads: int = Field(default=2, gt=0)
+    asr_window_seconds: int = Field(default=300, gt=0)
+
+    # Calendar
+    calendar_timezone: ZoneInfo = ZoneInfo("Europe/Moscow")
+    calendar_event_minutes: int = Field(default=60, gt=0)
+
+    @field_validator(
+        "smtp_username",
+        "smtp_password",
+        "openai_api_key",
+        "test_postgres_url",
+        "tessdata_prefix",
+        mode="before",
+    )
     @classmethod
-    def empty_smtp_credentials_are_absent(cls, value: object) -> object:
+    def empty_optional_values_are_absent(cls, value: object) -> object:
         return None if value == "" else value
 
     @model_validator(mode="after")
-    def validate_smtp_tls_modes(self) -> Self:
+    def validate_settings(self) -> Self:
         if self.smtp_start_tls and self.smtp_use_tls:
             raise ValueError("SMTP_START_TLS and SMTP_USE_TLS cannot both be enabled")
+        if self.passage_overlap >= self.passage_length:
+            raise ValueError("PASSAGE_OVERLAP must be smaller than PASSAGE_LENGTH")
         return self
+
+    def require_openai_api_key(self) -> SecretStr:
+        if not self.openai_api_key:
+            raise RuntimeError("Set OPENAI_API_KEY in the environment or in .env.")
+        return self.openai_api_key
 
     @property
     def database_url(self) -> URL:
@@ -74,4 +136,4 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    return Settings(_env_file=os.environ.get("STUDYHUB_ENV_FILE", ".env"))

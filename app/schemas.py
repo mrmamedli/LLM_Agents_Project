@@ -13,6 +13,8 @@ from pydantic import (
     field_validator,
 )
 
+from app.statuses import DeadlineStatus, FileStatus
+
 
 class ApiModel(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -48,7 +50,7 @@ class FileOut(ApiModel):
     id: UUID
     subject_id: UUID
     filename: str
-    status: str
+    status: FileStatus
     doc_type: str | None
     error: str | None
 
@@ -70,7 +72,7 @@ class DeadlineOut(ApiModel):
     source_start_ms: int | None = Field(default=None, ge=0)
     source_end_ms: int | None = Field(default=None, ge=0)
     source_quote: str | None
-    status: str
+    status: DeadlineStatus
     is_manual: bool
     related_files: list[FileOut]
 
@@ -105,7 +107,7 @@ class MaterialAnswer(ApiModel):
 
 class DeadlineUpdate(ApiModel):
     due_date: str | None
-    status: str
+    status: DeadlineStatus
 
 
 class DeadlineCreate(ApiModel):

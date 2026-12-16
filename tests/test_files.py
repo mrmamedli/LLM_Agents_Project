@@ -1,19 +1,12 @@
 from uuid import UUID, uuid4
 
-import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 
 from app.config import Settings
 from app.models import Deadline, DocumentFile, Subject
+from app.statuses import DeadlineStatus, FileStatus
 from tests.conftest import AuthorizedSession, AuthorizedSessionFactory, TestSessionFactory
-
-
-@pytest.fixture
-def processed_file_ids(monkeypatch: pytest.MonkeyPatch) -> list[UUID]:
-    processed: list[UUID] = []
-    monkeypatch.setattr("app.routers.files.process_file", processed.append)
-    return processed
 
 
 async def create_subject(
@@ -33,7 +26,7 @@ async def create_document(
     subject_id: UUID,
     *,
     filename: str = "lecture.pdf",
-    status: str = "uploaded",
+    status: FileStatus = FileStatus.UPLOADED,
 ) -> DocumentFile:
     async with test_session_factory() as db:
         document = DocumentFile(
@@ -100,7 +93,6 @@ async def test_upload_and_list_files_for_owned_subject(
     authorized_session: AuthorizedSession,
     test_session_factory: TestSessionFactory,
     test_settings: Settings,
-    processed_file_ids: list[UUID],
 ) -> None:
     subject = await create_subject(test_session_factory, authorized_session.user.id)
     upload = await client.post(
@@ -120,11 +112,13 @@ async def test_upload_and_list_files_for_owned_subject(
         "error": None,
     }
     file_id = UUID(uploaded["id"])
-    assert processed_file_ids == [file_id]
 
     async with test_session_factory() as db:
         stored = await db.get(DocumentFile, file_id)
         assert stored is not None
+        assert (
+            stored.status == FileStatus.UPLOADED and stored.run_id is None and stored.attempts == 0
+        )
         assert (test_settings.storage_path / stored.storage_key).read_bytes() == b"%PDF-1.4 stub"
 
     listed = await client.get(
@@ -142,7 +136,7 @@ async def test_file_card_is_scoped_and_includes_processing_results(
     test_session_factory: TestSessionFactory,
 ) -> None:
     subject = await create_subject(test_session_factory, authorized_session.user.id)
-    document = await create_document(test_session_factory, subject.id, status="processed")
+    document = await create_document(test_session_factory, subject.id, status=FileStatus.PROCESSED)
     async with test_session_factory() as db:
         stored = await db.get(DocumentFile, document.id)
         assert stored is not None
@@ -158,7 +152,7 @@ async def test_file_card_is_scoped_and_includes_processing_results(
             requirements=["PDF report"],
             source_page=2,
             source_quote="Submit by November 1",
-            status="detected",
+            status=DeadlineStatus.DETECTED,
         )
         deadline.related_files.append(stored)
         db.add(deadline)
@@ -187,15 +181,16 @@ async def test_reprocess_clears_results_and_dispatches_owned_file(
     authorized_session: AuthorizedSession,
     authorized_session_factory: AuthorizedSessionFactory,
     test_session_factory: TestSessionFactory,
-    processed_file_ids: list[UUID],
 ) -> None:
     subject = await create_subject(test_session_factory, authorized_session.user.id)
-    document = await create_document(test_session_factory, subject.id, status="processed")
+    document = await create_document(test_session_factory, subject.id, status=FileStatus.PROCESSED)
     async with test_session_factory() as db:
         stored = await db.get(DocumentFile, document.id)
         assert stored is not None
         stored.doc_type = "lecture"
         stored.error = "old error"
+        stored.run_id = uuid4()
+        stored.attempts = 3
         stored.summary_text = "old summary"
         stored.summary_key_terms = ["old"]
         db.add(
@@ -208,7 +203,7 @@ async def test_reprocess_clears_results_and_dispatches_owned_file(
                 requirements=[],
                 source_page=1,
                 source_quote="Old quote",
-                status="detected",
+                status=DeadlineStatus.DETECTED,
             )
         )
         await db.commit()
@@ -219,7 +214,8 @@ async def test_reprocess_clears_results_and_dispatches_owned_file(
         headers=other.headers,
     )
     assert foreign_response.status_code == 404
-    assert processed_file_ids == []
+    async with test_session_factory() as db:
+        assert await db.scalar(select(DocumentFile.status)) == "processed"
 
     response = await client.post(
         f"/api/files/{document.id}/reprocess",
@@ -228,11 +224,11 @@ async def test_reprocess_clears_results_and_dispatches_owned_file(
 
     assert response.status_code == 202
     assert response.content == b""
-    assert processed_file_ids == [document.id]
     async with test_session_factory() as db:
         refreshed = await db.get(DocumentFile, document.id)
         assert refreshed is not None
-        assert refreshed.status == "uploaded"
+        assert refreshed.status == FileStatus.UPLOADED
+        assert refreshed.run_id is None and refreshed.attempts == 0
         assert refreshed.doc_type is None
         assert refreshed.error is None
         assert refreshed.summary_text is None
@@ -245,10 +241,9 @@ async def test_reprocess_keeps_manually_added_deadlines(
     client: AsyncClient,
     authorized_session: AuthorizedSession,
     test_session_factory: TestSessionFactory,
-    processed_file_ids: list[UUID],
 ) -> None:
     subject = await create_subject(test_session_factory, authorized_session.user.id)
-    document = await create_document(test_session_factory, subject.id, status="done")
+    document = await create_document(test_session_factory, subject.id, status=FileStatus.PROCESSED)
     async with test_session_factory() as db:
         db.add_all(
             [
@@ -261,7 +256,7 @@ async def test_reprocess_keeps_manually_added_deadlines(
                     requirements=[],
                     source_page=1,
                     source_quote="Quote",
-                    status="undefined",
+                    status=DeadlineStatus.UNDEFINED,
                 ),
                 Deadline(
                     file_id=document.id,
@@ -272,7 +267,7 @@ async def test_reprocess_keeps_manually_added_deadlines(
                     requirements=[],
                     source_page=None,
                     source_quote=None,
-                    status="confirmed",
+                    status=DeadlineStatus.CONFIRMED,
                     is_manual=True,
                 ),
             ]
@@ -285,7 +280,6 @@ async def test_reprocess_keeps_manually_added_deadlines(
     )
 
     assert response.status_code == 202
-    assert processed_file_ids == [document.id]
     async with test_session_factory() as db:
         titles = list(await db.scalars(select(Deadline.title)))
     assert titles == ["Added by hand"]

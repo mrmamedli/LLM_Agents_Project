@@ -5,6 +5,7 @@ from icalendar import Calendar
 from icalendar.cal import Event
 
 from app.models import Deadline, DocumentFile, Subject
+from app.statuses import DeadlineStatus
 from tests.conftest import AuthorizedSession, AuthorizedSessionFactory, TestSessionFactory
 
 
@@ -36,7 +37,7 @@ async def create_deadline(
             requirements=["Submit report"],
             source_page=1,
             source_quote="Submit before the deadline",
-            status="confirmed",
+            status=DeadlineStatus.CONFIRMED,
         )
         db.add(deadline)
         await db.commit()
