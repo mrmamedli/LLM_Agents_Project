@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, status
+from fastapi import APIRouter, status
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from app.models import DocumentFile, Subject
+from app.config import get_settings
+from app.models import Deadline
+from app.routers.files import get_owned_file
 from app.security import CurrentUser, DatabaseSession
-from app.services.processing import process_file
+from app.services.file_queue import enqueue
+from app.statuses import AgentStatus, FileStatus
 
 router = APIRouter(prefix="/api/agent", tags=["Agent"])
 
@@ -20,7 +24,7 @@ class AgentRunRequest(BaseModel):
 
 class AgentRunResponse(BaseModel):
     file_id: uuid.UUID
-    status: str
+    status: AgentStatus
     run_id: str | None = None
     iterations: int | None = None
     tool_calls: int | None = None
@@ -37,28 +41,42 @@ class AgentRunResponse(BaseModel):
 )
 async def run_agent(
     body: AgentRunRequest,
-    background_tasks: BackgroundTasks,
     db: DatabaseSession,
     current_user: CurrentUser,
 ) -> AgentRunResponse:
-    f = await db.scalar(
-        select(DocumentFile)
-        .join(Subject)
-        .where(DocumentFile.id == body.file_id, Subject.user_id == current_user.id)
-        .with_for_update(of=DocumentFile)
-    )
-    if f is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "File not found")
-
-    if f.status == "processing":
-        return AgentRunResponse(file_id=f.id, status="processing")
-    f.status = "uploaded"
-    f.error = None
+    document = await get_owned_file(body.file_id, db, current_user.id, lock=True)
+    if document.status == FileStatus.PROCESSING:
+        return AgentRunResponse(file_id=document.id, status=AgentStatus.PROCESSING)
+    await enqueue(db, document)
     await db.commit()
+    if not body.sync:
+        return AgentRunResponse(file_id=document.id, status=AgentStatus.QUEUED)
 
-    if body.sync:
-        result = await process_file(f.id)
-        return AgentRunResponse.model_validate({"file_id": f.id, **result})
+    # Leave room for the reverse proxy timeout. Never hold a connection during sleep.
+    settings = get_settings()
+    loop = asyncio.get_running_loop()
+    until = loop.time() + settings.agent_sync_timeout_seconds
+    while (remaining := until - loop.time()) > 0:
+        await asyncio.sleep(min(remaining, settings.agent_poll_seconds))
+        db.expire(document)
+        document = await get_owned_file(body.file_id, db, current_user.id)
+        if document.status in (FileStatus.PROCESSED, FileStatus.FAILED):
+            break
+        await db.commit()
 
-    background_tasks.add_task(process_file, f.id)
-    return AgentRunResponse(file_id=f.id, status="queued")
+    result = AgentRunResponse(
+        file_id=document.id,
+        status=AgentStatus.QUEUED
+        if document.status == FileStatus.UPLOADED
+        else AgentStatus(document.status),
+        run_id=document.run_id.hex[:12] if document.run_id else None,
+        error=document.error,
+    )
+    if document.status == FileStatus.PROCESSED:
+        result.summary_saved = document.summary_text is not None
+        result.deadlines_saved = await db.scalar(
+            select(func.count())
+            .select_from(Deadline)
+            .where(Deadline.file_id == document.id, Deadline.is_manual.is_(False))
+        )
+    return result

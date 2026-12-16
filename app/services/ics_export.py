@@ -1,13 +1,11 @@
 from datetime import UTC, date, datetime, timedelta
 from typing import cast
-from zoneinfo import ZoneInfo
 
 from icalendar import Calendar, Event
 
+from app.config import get_settings
 from app.schemas import DeadlineOut
-
-TIMEZONE = ZoneInfo("Europe/Moscow")
-TIMED_EVENT_DURATION = timedelta(hours=1)
+from app.statuses import DeadlineStatus
 
 
 def export_ics(deadlines: list[DeadlineOut]) -> bytes:
@@ -28,7 +26,9 @@ def _parse_due(value: str) -> date | datetime | None:
     try:
         if "T" in value:
             parsed = datetime.fromisoformat(value)
-            return parsed if parsed.tzinfo else parsed.replace(tzinfo=TIMEZONE)
+            return (
+                parsed if parsed.tzinfo else parsed.replace(tzinfo=get_settings().calendar_timezone)
+            )
         return date.fromisoformat(value)
     except ValueError:
         return None
@@ -41,7 +41,11 @@ def _build_event(deadline: DeadlineOut) -> Event | None:
     if due is None:
         return None
 
-    duration = TIMED_EVENT_DURATION if isinstance(due, datetime) else timedelta(days=1)
+    duration = (
+        timedelta(minutes=get_settings().calendar_event_minutes)
+        if isinstance(due, datetime)
+        else timedelta(days=1)
+    )
     event = Event()
     event.add("uid", f"deadline-{deadline.id}@studyhub")
     event.add("dtstamp", datetime.now(UTC))
@@ -64,7 +68,7 @@ def _description(deadline: DeadlineOut) -> str:
         lines.append(f"Источник: {seconds // 60}:{seconds % 60:02d}")
     elif deadline.source_page is not None:
         lines.append(f"Источник: стр. {deadline.source_page}")
-    if deadline.status == "needs_confirmation":
+    if deadline.status == DeadlineStatus.NEEDS_CONFIRMATION:
         note = f" (в документе: {deadline.date_note})" if deadline.date_note else ""
         lines.append(f"Дата требует подтверждения{note}")
     return "\n".join(lines)

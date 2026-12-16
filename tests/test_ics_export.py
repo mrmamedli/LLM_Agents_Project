@@ -7,6 +7,7 @@ from icalendar.cal import Event
 
 from app.schemas import DeadlineOut
 from app.services.ics_export import export_ics
+from app.statuses import DeadlineStatus
 
 
 def make_deadline(**overrides: Any) -> DeadlineOut:
@@ -20,7 +21,7 @@ def make_deadline(**overrides: Any) -> DeadlineOut:
         "requirements": ["Dockerfile", ".env.example"],
         "source_page": 2,
         "source_quote": "Deadlines are announced in the group chat.",
-        "status": "confirmed",
+        "status": DeadlineStatus.CONFIRMED,
         "is_manual": False,
         "related_files": [],
     }
@@ -40,7 +41,7 @@ def test_empty_list_gives_valid_calendar_without_events() -> None:
 
 
 def test_deadline_without_date_is_skipped() -> None:
-    data = export_ics([make_deadline(due_date=None, status="undefined")])
+    data = export_ics([make_deadline(due_date=None, status=DeadlineStatus.UNDEFINED)])
     assert events_of(data) == []
 
 
@@ -80,7 +81,7 @@ def test_manual_deadline_is_exported_without_page_reference() -> None:
 
 
 def test_unconfirmed_date_is_marked_in_description() -> None:
-    deadline = make_deadline(status="needs_confirmation", date_note="in two weeks")
+    deadline = make_deadline(status=DeadlineStatus.NEEDS_CONFIRMATION, date_note="in two weeks")
     (event,) = events_of(export_ics([deadline]))
     description = str(event.get("description"))
     assert "требует подтверждения" in description

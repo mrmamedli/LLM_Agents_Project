@@ -30,6 +30,14 @@ poetry run alembic upgrade head
 poetry run uvicorn app.main:app --reload
 ```
 
+Start both workers in separate terminals. All processes use the same database.
+The API and the extraction worker share `STORAGE_PATH`.
+
+```bash
+poetry run python -m app.processing_worker
+poetry run python -m app.llm_worker
+```
+
 The API is available at <http://localhost:8000>, Swagger UI at
 <http://localhost:8000/docs>, and ReDoc at <http://localhost:8000/redoc>.
 
@@ -43,6 +51,13 @@ poetry run pytest
 ```
 
 Apply formatting with `poetry run ruff format .`.
+
+Run `make pytest` for the full suite with an isolated PostgreSQL 17 in Docker
+Compose. Compose, Alembic and pytest read [`.env.test`](.env.test) independently
+of the local `.env`. The target uses local Python dependencies and removes the
+test container on exit. Use `make pytest TEST_SRC=tests/test_worker.py` for the
+worker tests. Plain pytest also reads `.env.test` and uses SQLite unless
+`TEST_POSTGRES_URL` is exported.
 
 ## Docker
 
@@ -58,13 +73,19 @@ Open StudyHub at <http://localhost:8080>. Swagger UI is available at
 <http://localhost:8080/docs>, ReDoc at <http://localhost:8080/redoc>, and the
 backend health endpoint at <http://localhost:8080/health>.
 
-The stack contains four services:
+Set `PROCESSING_WORKER_REPLICAS` and `LLM_WORKER_REPLICAS` in `.env`
+(default 1 each) or run
+`docker compose up -d --build --scale processing-worker=3 --scale llm-worker=1`.
+
+The stack contains six services.
 
 - `frontend` serves the static application through Nginx and proxies `/api`,
   documentation, and health requests to the backend;
 - `backend` waits for PostgreSQL, applies all Alembic migrations, and starts
   Uvicorn;
 - `database` runs PostgreSQL 17;
+- `processing-worker` extracts text from PDFs and recordings.
+- `llm-worker` reads stored passages and generates notes and deadlines.
 - `ollama` serves the local `qwen2.5:latest` chat model.
 
 Uploaded files and database data are stored in the `uploads` and `postgres_data`
@@ -78,6 +99,7 @@ deployment configuration, see [Deployment](docs/deployment.md).
 - [Deployment and configuration](docs/deployment.md)
 - [Evaluation and benchmark commands](docs/evaluation.md)
 - [ADR-001 — video transcription](docs/adr/001-transcription.md)
+- [ADR-002 — PostgreSQL file queue and workers](docs/adr/002-postgres-file-worker.md)
 
 ## Migrations
 

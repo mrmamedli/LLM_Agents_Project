@@ -1,13 +1,5 @@
-import os
-
 from pydantic import SecretStr
 from sqlalchemy.orm import configure_mappers
-
-os.environ.setdefault("DB_HOST", "localhost")
-os.environ.setdefault("DB_PORT", "5432")
-os.environ.setdefault("DB_USERNAME", "studyhub")
-os.environ.setdefault("DB_PASSWORD", "studyhub")
-os.environ.setdefault("DB_NAME", "studyhub")
 
 from app import models  # noqa: F401
 from app.config import Settings

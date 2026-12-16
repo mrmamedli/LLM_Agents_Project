@@ -7,6 +7,7 @@ from sqlalchemy.orm import selectinload
 from app.models import Deadline, DocumentFile, Subject, deadline_related_files
 from app.schemas import DeadlineCreate, DeadlineOut, DeadlineUpdate
 from app.security import CurrentUser, DatabaseSession
+from app.statuses import DeadlineStatus
 
 router = APIRouter(prefix="/api/deadlines", tags=["Deadlines"])
 
@@ -64,7 +65,7 @@ async def create_deadline(
         requirements=payload.requirements,
         source_page=None,
         source_quote=None,
-        status="confirmed" if payload.due_date else "undefined",
+        status=DeadlineStatus.CONFIRMED if payload.due_date else DeadlineStatus.UNDEFINED,
         is_manual=True,
         related_files=[],
     )

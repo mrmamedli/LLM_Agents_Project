@@ -4,6 +4,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 
 from app.models import Deadline, DocumentFile, Subject, deadline_related_files
+from app.statuses import DeadlineStatus, FileStatus
 from tests.conftest import AuthorizedSession, AuthorizedSessionFactory, TestSessionFactory
 
 
@@ -35,7 +36,7 @@ async def create_deadline(
             requirements=["Submit report"],
             source_page=2,
             source_quote="Submit before the deadline",
-            status="needs_confirmation",
+            status=DeadlineStatus.NEEDS_CONFIRMATION,
         )
         deadline.related_files.append(document)
         db.add(deadline)
@@ -147,7 +148,7 @@ async def test_update_deadline_changes_owned_fields_and_hides_foreign_deadline(
         stored = await db.get(Deadline, deadline.id)
         assert stored is not None
         assert stored.due_date == "2026-11-10T18:30:00+03:00"
-        assert stored.status == "confirmed"
+        assert stored.status is DeadlineStatus.CONFIRMED
 
 
 async def create_subject_with_file(
@@ -163,7 +164,7 @@ async def create_subject_with_file(
             subject_id=subject.id,
             filename="syllabus.pdf",
             storage_key=f"{uuid4()}.pdf",
-            status="done",
+            status=FileStatus.PROCESSED,
         )
         db.add(document)
         await db.commit()

@@ -1,20 +1,18 @@
 """Speech recognition contract and the local Faster Whisper implementation."""
 
 from collections.abc import Iterator
-from dataclasses import dataclass
 from functools import cached_property, lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import NamedTuple, Protocol, cast
 
 import av
 import numpy as np
+from faster_whisper import WhisperModel  # type: ignore[import-untyped]
 from numpy.typing import NDArray
 
-if TYPE_CHECKING:
-    from faster_whisper import WhisperModel  # type: ignore[import-untyped]
+from app.config import get_settings
 
 SAMPLE_RATE = 16_000
-WINDOW_SECONDS = 300
 MEDIA_FORMATS = {
     ".mp3": "mp3",
     ".wav": "wav",
@@ -24,8 +22,7 @@ MEDIA_FORMATS = {
 }
 
 
-@dataclass(frozen=True)
-class SpeechSegment:
+class SpeechSegment(NamedTuple):
     text: str
     start_ms: int
     end_ms: int
@@ -70,9 +67,11 @@ def _quiet_cut(samples: NDArray[np.int16]) -> int:
 
 
 def iter_audio_windows(
-    path: Path, *, window_seconds: int = WINDOW_SECONDS
+    path: Path, *, window_seconds: int | None = None
 ) -> Iterator[tuple[int, NDArray[np.float32]]]:
     """Decode bounded mono PCM windows with timestamps relative to playback."""
+    if window_seconds is None:
+        window_seconds = get_settings().asr_window_seconds
     if window_seconds < 1:
         raise ValueError("window_seconds must be positive")
     samples = np.empty(window_seconds * SAMPLE_RATE, dtype=np.int16)
@@ -141,17 +140,13 @@ def iter_audio_windows(
 
 
 class FasterWhisperRecognizer:
-    def __init__(
-        self, model_name: str = "small", cpu_threads: int = 2, language: str | None = None
-    ):
+    def __init__(self, model_name: str, cpu_threads: int, language: str | None = None):
         self.model_name = model_name
         self.cpu_threads = cpu_threads
         self.language = language
 
     @cached_property
-    def _model(self) -> "WhisperModel":
-        from faster_whisper import WhisperModel
-
+    def _model(self) -> WhisperModel:
         return WhisperModel(
             self.model_name, device="cpu", compute_type="int8", cpu_threads=self.cpu_threads
         )
@@ -175,6 +170,9 @@ class FasterWhisperRecognizer:
 @lru_cache(maxsize=1)
 def get_speech_recognizer() -> SpeechRecognizer:
     """Select the adapter used by material processing."""
-    from app.config import get_settings
-
-    return FasterWhisperRecognizer(language=get_settings().asr_language or None)
+    settings = get_settings()
+    return FasterWhisperRecognizer(
+        model_name=settings.asr_model,
+        cpu_threads=settings.asr_cpu_threads,
+        language=settings.asr_language or None,
+    )

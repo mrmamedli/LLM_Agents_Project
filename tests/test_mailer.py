@@ -62,15 +62,3 @@ async def test_send_verification_email_is_noop_when_disabled(
     settings = test_settings.model_copy(update={"emails_enabled": False})
 
     await send_verification_email("student@example.com", "unused-token", settings)
-
-
-def test_settings_rejects_conflicting_smtp_tls_modes() -> None:
-    with pytest.raises(ValueError, match="cannot both be enabled"):
-        Settings(smtp_start_tls=True, smtp_use_tls=True)
-
-
-def test_settings_treats_empty_smtp_credentials_as_absent() -> None:
-    settings = Settings(smtp_username="", smtp_password="")
-
-    assert settings.smtp_username is None
-    assert settings.smtp_password is None

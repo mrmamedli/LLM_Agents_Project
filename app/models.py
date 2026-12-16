@@ -4,12 +4,25 @@ import uuid
 from datetime import UTC, datetime
 from typing import NotRequired, TypedDict
 
-from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Table, Text, Uuid, false
+from sqlalchemy import (
+    Column,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Table,
+    Text,
+    Uuid,
+    false,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import JSON
 
 from app.db import Base, relationship
+from app.statuses import DeadlineStatus, FileStatus, ProcessingStage
 
 json_type = JSON().with_variant(JSONB(), "postgresql")
 nullable_json_type = JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
@@ -93,7 +106,17 @@ class DocumentFile(Base):
     )
     filename: Mapped[str] = mapped_column(String(512))
     storage_key: Mapped[str] = mapped_column(String(1024), unique=True)
-    status: Mapped[str] = mapped_column(String(64), default="uploaded")
+    status: Mapped[FileStatus] = mapped_column(
+        Enum(FileStatus, native_enum=False, length=64, values_callable=list),
+        default=FileStatus.UPLOADED,
+    )
+    processing_stage: Mapped[ProcessingStage | None] = mapped_column(
+        Enum(ProcessingStage, native_enum=False, length=16, values_callable=list),
+        default=ProcessingStage.EXTRACTION,
+    )
+    run_id: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(default=0, server_default="0")
     doc_type: Mapped[str | None] = mapped_column(String(128), nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     summary_text: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -109,6 +132,15 @@ class DocumentFile(Base):
         cascade="all, delete-orphan",
         foreign_keys="Deadline.file_id",
     )
+
+
+Index(
+    "ix_files_queue",
+    DocumentFile.processing_stage,
+    DocumentFile.created_at,
+    DocumentFile.id,
+    postgresql_where=DocumentFile.status.in_((FileStatus.UPLOADED, FileStatus.PROCESSING)),
+)
 
 
 class Deadline(Base):
@@ -129,7 +161,9 @@ class Deadline(Base):
     source_start_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     source_end_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     source_quote: Mapped[str | None] = mapped_column(Text, nullable=True)
-    status: Mapped[str] = mapped_column(String(64))
+    status: Mapped[DeadlineStatus] = mapped_column(
+        Enum(DeadlineStatus, native_enum=False, length=64, values_callable=list)
+    )
     is_manual: Mapped[bool] = mapped_column(default=False, server_default=false())
 
     file: Mapped[DocumentFile | None] = relationship(

@@ -5,11 +5,12 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Iterator
 from pathlib import Path
 
 import pymupdf  # PyMuPDF
+
+from app.config import get_settings
 
 
 def _page_text(page: pymupdf.Page) -> str:
@@ -18,8 +19,12 @@ def _page_text(page: pymupdf.Page) -> str:
     sparse_text = sum(character.isalpha() for character in text) < 40
     if not has_images and (not sparse_text or not page.get_drawings()):
         return str(text)
+    settings = get_settings()
     ocr_page = page.get_textpage_ocr(
-        language="rus+eng", dpi=180, full=sparse_text, tessdata=os.getenv("TESSDATA_PREFIX")
+        language=settings.ocr_language,
+        dpi=settings.ocr_dpi,
+        full=sparse_text,
+        tessdata=settings.tessdata_prefix,
     )
     recognized = str(page.get_text("text", textpage=ocr_page, sort=True)).strip()
     if not recognized:
