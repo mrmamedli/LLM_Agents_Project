@@ -4,6 +4,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import NotRequired, TypedDict
 
+from pgvector.sqlalchemy import VECTOR
 from sqlalchemy import (
     Column,
     DateTime,
@@ -14,6 +15,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    UniqueConstraint,
     Uuid,
     false,
 )
@@ -25,7 +27,7 @@ from app.db import Base, relationship
 from app.statuses import DeadlineStatus, FileStatus, ProcessingStage
 
 json_type = JSON().with_variant(JSONB(), "postgresql")
-nullable_json_type = JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
+EMBEDDING_DIM = 1024
 
 
 class MaterialPassage(TypedDict):
@@ -121,9 +123,6 @@ class DocumentFile(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     summary_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     summary_key_terms: Mapped[list[str] | None] = mapped_column(json_type, nullable=True)
-    material_passages: Mapped[list[MaterialPassage] | None] = mapped_column(
-        nullable_json_type, nullable=True, deferred=True
-    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     subject: Mapped[Subject] = relationship(back_populates="files")
@@ -141,6 +140,19 @@ Index(
     DocumentFile.id,
     postgresql_where=DocumentFile.status.in_((FileStatus.UPLOADED, FileStatus.PROCESSING)),
 )
+
+
+class StoredPassage(Base):
+    __tablename__ = "material_passages"
+    __table_args__ = (UniqueConstraint("file_id", "position"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    file_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("files.id", ondelete="CASCADE"))
+    position: Mapped[int]
+    content: Mapped[MaterialPassage] = mapped_column(json_type)
+    embedding: Mapped[list[float] | None] = mapped_column(VECTOR(EMBEDDING_DIM), deferred=True)
+    embedding_model: Mapped[str | None] = mapped_column(String(255))
+    retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Deadline(Base):

@@ -80,6 +80,13 @@ class Settings(BaseSettings):
     llm_batch_passages: int = Field(default=30, gt=0)
     rag_max_sources: int = Field(default=6, gt=0)
 
+    ollama_url: str = Field(default="http://localhost:11434", min_length=1)
+    embedding_model: str = Field(default="bge-m3", min_length=1, max_length=255)
+    embedding_batch_size: int = Field(default=16, ge=1, le=128)
+    embedding_timeout_seconds: float = Field(default=60, gt=0)
+    rag_query_timeout_seconds: float = Field(default=5, gt=0)
+    rag_min_similarity: float = Field(default=0.45, ge=0, le=1)
+
     # Extraction and OCR
     passage_length: int = Field(default=900, gt=0)
     passage_overlap: int = Field(default=150, ge=0)

@@ -11,6 +11,10 @@ x-llm: &llm
   MODEL_NAME:
   LLM_TEMPERATURE:
 
+x-embeddings: &embeddings
+  OLLAMA_URL: http://ollama:11434
+  EMBEDDING_MODEL: ${EMBEDDING_MODEL:-bge-m3}
+
 x-queue: &queue
   WORKER_LEASE_SECONDS:
   WORKER_POLL_SECONDS:
@@ -18,7 +22,7 @@ x-queue: &queue
 
 services:
   database:
-    image: postgres:17-alpine
+    image: pgvector/pgvector:pg17
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${DB_NAME:-studyhub}
@@ -38,7 +42,7 @@ services:
       dockerfile: Dockerfile
     restart: unless-stopped
     environment:
-      <<: [*database, *llm]
+      <<: [*database, *llm, *embeddings]
       STORAGE_PATH: /app/data/uploads
       MAX_PDF_MIB:
       MAX_RECORDING_MIB:
@@ -47,6 +51,8 @@ services:
       LLM_CHAT_TIMEOUT_SECONDS:
       LLM_CHAT_RETRIES:
       RAG_MAX_SOURCES:
+      RAG_QUERY_TIMEOUT_SECONDS:
+      RAG_MIN_SIMILARITY:
       CALENDAR_TIMEZONE:
       CALENDAR_EVENT_MINUTES:
       SESSION_TTL_SECONDS:
@@ -126,6 +132,21 @@ services:
       ollama:
         condition: service_healthy
 
+  embedding-worker:
+    build: .
+    command: ["python", "-m", "app.embedding_worker"]
+    restart: unless-stopped
+    environment:
+      <<: [*database, *embeddings]
+      WORKER_POLL_SECONDS:
+      EMBEDDING_BATCH_SIZE:
+      EMBEDDING_TIMEOUT_SECONDS:
+    depends_on:
+      backend:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+
   frontend:
     build:
       context: .
@@ -145,7 +166,7 @@ services:
     volumes:
       - ollama_data:/root/.ollama
     entrypoint: ["/bin/sh", "-c"]
-    command: ["ollama serve & sleep 3 && ollama pull qwen2.5:latest && wait"]
+    command: ["ollama serve & sleep 3 && ollama pull qwen2.5:latest && ollama pull ${EMBEDDING_MODEL:-bge-m3}; wait"]
     healthcheck:
       test: ["CMD-SHELL", "ollama list | grep -q 'qwen2.5:latest' || exit 1"]
       interval: 10s

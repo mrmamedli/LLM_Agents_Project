@@ -9,7 +9,7 @@ from sqlalchemy import select, update
 
 from app.config import get_settings
 from app.llm_worker import run_analysis
-from app.models import DocumentFile
+from app.models import DocumentFile, StoredPassage
 from app.processing_worker import run_extraction
 from app.services import extraction, processing
 from app.services.file_queue import Job, Sessions, claim, publish_passages, renew
@@ -233,5 +233,5 @@ async def test_expired_extractor_cannot_overwrite_passages_or_reset_llm_lease(
     assert await renew(sessions, llm)
     assert not await renew(sessions, first)
     async with sessions() as db:
-        passages = await db.scalar(select(DocumentFile.material_passages))
+        passages = list(await db.scalars(select(StoredPassage.content)))
         assert passages == [{"text": "new", "page": 1}]
