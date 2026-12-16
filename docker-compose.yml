@@ -7,12 +7,12 @@ x-database: &database
 
 x-llm: &llm
   OPENAI_API_KEY: ${OPENAI_API_KEY:-ollama}
-  OPENAI_BASE_URL: ${DOCKER_OPENAI_BASE_URL:-http://ollama:11434/v1}
-  MODEL_NAME:
+  OPENAI_BASE_URL: ${DOCKER_OPENAI_BASE_URL:-http://host.docker.internal:11434/v1}
+  MODEL_NAME: ${MODEL_NAME:-qwen2.5:latest}
   LLM_TEMPERATURE:
 
 x-embeddings: &embeddings
-  OLLAMA_URL: http://ollama:11434
+  OLLAMA_URL: http://host.docker.internal:11434
   EMBEDDING_MODEL: ${EMBEDDING_MODEL:-bge-m3}
 
 x-queue: &queue
@@ -129,8 +129,6 @@ services:
     depends_on:
       backend:
         condition: service_healthy
-      ollama:
-        condition: service_healthy
 
   embedding-worker:
     build: .
@@ -144,8 +142,6 @@ services:
     depends_on:
       backend:
         condition: service_healthy
-      ollama:
-        condition: service_healthy
 
   frontend:
     build:
@@ -158,24 +154,7 @@ services:
       backend:
         condition: service_healthy
 
-  ollama:
-    image: ollama/ollama:latest
-    container_name: ollama
-    ports:
-      - "11434:11434"
-    volumes:
-      - ollama_data:/root/.ollama
-    entrypoint: ["/bin/sh", "-c"]
-    command: ["ollama serve & sleep 3 && ollama pull qwen2.5:latest && ollama pull ${EMBEDDING_MODEL:-bge-m3}; wait"]
-    healthcheck:
-      test: ["CMD-SHELL", "ollama list | grep -q 'qwen2.5:latest' || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 30
-      start_period: 120s
-
 volumes:
   postgres_data:
   uploads:
-  ollama_data:
   model_cache:

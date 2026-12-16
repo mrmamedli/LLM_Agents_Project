@@ -17,3 +17,20 @@ pytest:
 	$(PYTHON) -m alembic upgrade head; \
 	$(PYTHON) -m alembic check; \
 	$(PYTHON) -m pytest -v $(TEST_SRC)
+
+.PHONY: ollama workers up stop-ollama down
+ollama:
+	python3 deploy/ollama_local.py
+
+workers: ollama
+	docker compose up --build --wait processing-worker llm-worker embedding-worker
+
+up: ollama
+	docker compose up --build --wait
+
+stop-ollama:
+	python3 deploy/ollama_local.py --stop
+
+down:
+	docker compose down
+	$(MAKE) stop-ollama
