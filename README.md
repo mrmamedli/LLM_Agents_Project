@@ -32,7 +32,8 @@ poetry run alembic upgrade head
 poetry run uvicorn app.main:app --reload
 ```
 
-With Ollama running, pull the embedding model with `ollama pull bge-m3`.
+Run `make ollama` to prepare both models (requires Docker Compose for configuration),
+or start Ollama and pull `qwen2.5:latest` and `bge-m3` manually.
 Start the three workers in separate terminals. All processes use the same database.
 The API and the extraction worker share `STORAGE_PATH`.
 
@@ -63,15 +64,31 @@ test container on exit. Use `make pytest TEST_SRC=tests/test_worker.py` for the
 worker tests. Plain pytest also reads `.env.test` and uses SQLite unless
 `TEST_POSTGRES_URL` is exported.
 
-## Docker
+## Docker with native Ollama on macOS
 
-Copy the environment template and start the complete frontend, backend, and
-PostgreSQL stack:
+Install Ollama on the Mac to use Metal. Start Docker (OrbStack or Docker
+Desktop) and run the following from the repository root with Python 3 installed:
 
 ```bash
-cp .env.example .env
-docker compose up --build
+brew install ollama
+cp -n .env.example .env
+make up
 ```
+
+Use `make workers` to start native Ollama, all three containerized workers,
+the API and PostgreSQL without starting the frontend. Both targets reuse a
+running Ollama on localhost:11434 or start it in the background (log in
+`data/ollama.log`). They download missing models (`bge-m3` and
+`qwen2.5:latest` by default) before starting containers.
+
+If upgrading, stop the old Ollama container first and change
+`DOCKER_OPENAI_BASE_URL` in your existing `.env` to
+`http://host.docker.internal:11434/v1`. The old model volume is preserved.
+
+Use `make stop-ollama` to stop only the native server or `make down` to stop
+the Compose stack first and then Ollama. Both commands also stop a server you
+started manually on 127.0.0.1:11434. To keep Ollama available to other apps,
+run `docker compose down` instead. All three commands preserve data volumes.
 
 Open StudyHub at <http://localhost:8080>. Swagger UI is available at
 <http://localhost:8080/docs>, ReDoc at <http://localhost:8080/redoc>, and the
@@ -81,7 +98,7 @@ Set `PROCESSING_WORKER_REPLICAS` and `LLM_WORKER_REPLICAS` in `.env`
 (default 1 each) or run
 `docker compose up -d --build --scale processing-worker=3 --scale llm-worker=1`.
 
-The stack contains seven services.
+The Compose stack contains six services.
 
 - `frontend` serves the static application through Nginx and proxies `/api`,
   documentation, and health requests to the backend;
@@ -91,7 +108,6 @@ The stack contains seven services.
 - `processing-worker` extracts text from PDFs and recordings.
 - `llm-worker` reads stored passages and generates notes and deadlines.
 - `embedding-worker` computes vectors for existing and newly extracted passages.
-- `ollama` serves `qwen2.5:latest` for chat and `bge-m3` for embeddings by default.
 
 Uploaded files and database data are stored in the `uploads` and `postgres_data`
 named volumes. The backend and database are not published to the host. Change
