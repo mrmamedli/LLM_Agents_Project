@@ -1,6 +1,5 @@
 from pathlib import Path
 from unittest.mock import AsyncMock
-from uuid import UUID
 
 import pymupdf
 import pytest
@@ -9,7 +8,7 @@ from httpx import AsyncClient
 from app.config import Settings
 from app.processing_worker import run_extraction
 from app.services import material_qa, processing
-from app.services.material_qa import Passage
+from app.services.retrieval import BM25Index
 from tests.conftest import AuthorizedSession, AuthorizedSessionFactory, TestSessionFactory
 
 
@@ -110,7 +109,5 @@ async def test_answers_from_pdf_beyond_page_twenty_and_reuses_index(
 
 
 def test_retrieval_matches_russian_word_endings_and_ranks_relevant_fragments() -> None:
-    file_id = UUID(int=1)
-    relevant = Passage(file_id, "lecture.pdf", 2, "Градиентным спуском обучают модели.")
-    unrelated = Passage(file_id, "lecture.pdf", 1, "Расписание семинаров.")
-    assert material_qa.retrieve("Что такое градиентный спуск?", [unrelated, relevant]) == [relevant]
+    index = BM25Index([(1, "Расписание семинаров."), (2, "Градиентным спуском обучают модели.")])
+    assert index.search("Что такое градиентный спуск?", 6) == [2]

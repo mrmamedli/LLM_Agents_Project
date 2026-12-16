@@ -10,7 +10,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 
 from app.config import get_settings
-from app.models import Deadline, DocumentFile, MaterialPassage, deadline_related_files
+from app.models import (
+    Deadline,
+    DocumentFile,
+    MaterialPassage,
+    StoredPassage,
+    deadline_related_files,
+)
 from app.statuses import DeadlineStatus, FileStatus
 
 from .file_queue import Job, Sessions
@@ -116,11 +122,18 @@ async def analyse(
 
 async def analyse_file(sessions: Sessions, job: Job) -> None:
     async with sessions() as db:
-        passages = await db.scalar(select(DocumentFile.material_passages).where(job.owned()))
-    if passages is None:
-        return
-    if not passages:
-        raise ValueError("No passages for analysis")
+        passages = list(
+            await db.scalars(
+                select(StoredPassage.content)
+                .join(DocumentFile)
+                .where(job.owned())
+                .order_by(StoredPassage.position)
+            )
+        )
+        if not passages:
+            if await db.scalar(select(DocumentFile.id).where(job.owned())) is None:
+                return
+            raise ValueError("No passages for analysis")
     doc_type, summary, terms, deadlines = await analyse(passages)
     async with sessions.begin() as db:
         # Lock and verify the lease before touching any existing deadlines.

@@ -6,7 +6,8 @@ materials, tracks deadlines and exports an iCalendar feed. The HTTP contract is 
 ## Stack
 
 - Python 3.12, FastAPI, Pydantic v2
-- PostgreSQL 17, asyncpg, and asynchronous SQLAlchemy 2.x sessions
+- PostgreSQL 17 with pgvector, asyncpg, and asynchronous SQLAlchemy 2.x sessions
+- Hybrid retrieval with bm25s, BGE-M3 and reciprocal rank fusion
 - Nginx frontend with same-origin proxying to the FastAPI backend
 - Alembic migrations
 - Poetry dependency management
@@ -22,20 +23,23 @@ poetry install
 cp .env.example .env
 ```
 
-Point the `DB_*` variables in `.env` at a PostgreSQL instance reachable from
-your host. Then run the migrations and start the API:
+Point the `DB_*` variables in `.env` at PostgreSQL with pgvector installed.
+The migration enables the `vector` extension. If the application role lacks
+permission, have the database owner enable it before running Alembic.
 
 ```bash
 poetry run alembic upgrade head
 poetry run uvicorn app.main:app --reload
 ```
 
-Start both workers in separate terminals. All processes use the same database.
+With Ollama running, pull the embedding model with `ollama pull bge-m3`.
+Start the three workers in separate terminals. All processes use the same database.
 The API and the extraction worker share `STORAGE_PATH`.
 
 ```bash
 poetry run python -m app.processing_worker
 poetry run python -m app.llm_worker
+poetry run python -m app.embedding_worker
 ```
 
 The API is available at <http://localhost:8000>, Swagger UI at
@@ -77,16 +81,17 @@ Set `PROCESSING_WORKER_REPLICAS` and `LLM_WORKER_REPLICAS` in `.env`
 (default 1 each) or run
 `docker compose up -d --build --scale processing-worker=3 --scale llm-worker=1`.
 
-The stack contains six services.
+The stack contains seven services.
 
 - `frontend` serves the static application through Nginx and proxies `/api`,
   documentation, and health requests to the backend;
 - `backend` waits for PostgreSQL, applies all Alembic migrations, and starts
   Uvicorn;
-- `database` runs PostgreSQL 17;
+- `database` runs PostgreSQL 17 with pgvector;
 - `processing-worker` extracts text from PDFs and recordings.
 - `llm-worker` reads stored passages and generates notes and deadlines.
-- `ollama` serves the local `qwen2.5:latest` chat model.
+- `embedding-worker` computes vectors for existing and newly extracted passages.
+- `ollama` serves `qwen2.5:latest` for chat and `bge-m3` for embeddings by default.
 
 Uploaded files and database data are stored in the `uploads` and `postgres_data`
 named volumes. The backend and database are not published to the host. Change
@@ -100,6 +105,7 @@ deployment configuration, see [Deployment](docs/deployment.md).
 - [Evaluation and benchmark commands](docs/evaluation.md)
 - [ADR-001 — video transcription](docs/adr/001-transcription.md)
 - [ADR-002 — PostgreSQL file queue and workers](docs/adr/002-postgres-file-worker.md)
+- [ADR-003 — hybrid retrieval for material Q&A](docs/adr/003-hybrid-rag.md)
 
 ## Migrations
 

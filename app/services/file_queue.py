@@ -4,12 +4,12 @@ from datetime import datetime, timedelta
 from typing import NamedTuple
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.config import get_settings
-from app.models import DocumentFile, MaterialPassage
+from app.models import DocumentFile, MaterialPassage, StoredPassage
 from app.statuses import FileStatus, ProcessingStage
 
 Sessions = async_sessionmaker[AsyncSession]
@@ -18,7 +18,7 @@ Sessions = async_sessionmaker[AsyncSession]
 async def enqueue(db: AsyncSession, document: DocumentFile) -> None:
     """Reset a completed job under the caller's row lock."""
     cached = await db.scalar(
-        select(DocumentFile.material_passages.is_not(None)).where(DocumentFile.id == document.id)
+        select(select(StoredPassage.id).where(StoredPassage.file_id == document.id).exists())
     )
     document.processing_stage = ProcessingStage.ANALYSIS if cached else ProcessingStage.EXTRACTION
     document.status = FileStatus.UPLOADED
@@ -101,14 +101,22 @@ async def fail(sessions: Sessions, job: Job, message: str) -> None:
 async def publish_passages(sessions: Sessions, job: Job, passages: list[MaterialPassage]) -> None:
     # Release the extraction lease and publish the text to both chat and LLM atomically.
     async with sessions.begin() as db:
-        await db.execute(
+        owned = await db.scalar(
             update(DocumentFile)
             .where(job.owned())
             .values(
-                material_passages=passages,
                 processing_stage=ProcessingStage.ANALYSIS,
                 run_id=None,
                 lease_until=None,
                 attempts=0,
             )
+            .returning(DocumentFile.id)
         )
+        if owned is not None:
+            await db.execute(
+                insert(StoredPassage),
+                [
+                    {"file_id": owned, "position": position, "content": passage}
+                    for position, passage in enumerate(passages, start=1)
+                ],
+            )
