@@ -6,7 +6,6 @@ from contextvars import ContextVar
 
 import httpx
 from fastapi import HTTPException, Request
-from fastapi.security.utils import get_authorization_scheme_param
 from pydantic import BaseModel
 
 from app.security import SESSION_COOKIE_NAME
@@ -22,8 +21,8 @@ async def authenticated_client(incoming: Request) -> AsyncIterator[None]:
         headers["origin"] = incoming.headers["origin"]
     session_id = incoming.cookies.get(SESSION_COOKIE_NAME)
     if "authorization" in incoming.headers:
-        scheme, token = get_authorization_scheme_param(incoming.headers["authorization"])
-        session_id = token if scheme.lower() == "bearer" else None
+        headers["authorization"] = incoming.headers["authorization"]
+        session_id = None
 
     # ASGITransport keeps the REST validation and ownership checks in process.
     async with httpx.AsyncClient(
@@ -60,7 +59,8 @@ async def request(
     if response.status_code in {400, 401, 403, 404, 409, 413, 415, 503}:
         detail = response.json().get("detail")
         if isinstance(detail, str):
-            raise HTTPException(response.status_code, detail)
+            headers = {"WWW-Authenticate": "Bearer"} if response.status_code == 401 else None
+            raise HTTPException(response.status_code, detail, headers=headers)
     if response.status_code == 422:
         raise HTTPException(422, "Invalid StudyHub request")
     raise HTTPException(502, "StudyHub API error")

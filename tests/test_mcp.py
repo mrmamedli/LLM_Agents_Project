@@ -35,7 +35,17 @@ async def test_mcp_authorization(
     other = await authorized_session_factory("other@example.com", "other-token")
     subject = await client.post("/api/subjects", json={"name": "Private"}, headers=other.headers)
     subject_id = subject.json()["id"]
-    client.headers["Authorization"] = f"Bearer {authorized_session.token}"
+    invalid = await client.post(
+        URL, headers={**other.headers, "Authorization": f"Bearer {other.token}"}
+    )
+    assert invalid.status_code == 401
+    assert invalid.headers["www-authenticate"] == "Bearer"
+    created = await client.post(
+        "/api/auth/tokens", json={"name": "Codex"}, headers=authorized_session.headers
+    )
+    assert created.status_code == 201
+    token = created.json()
+    client.headers["Authorization"] = f"Bearer {token['token']}"
     async with (
         test_app.router.lifespan_context(test_app),
         streamable_http_client(URL, http_client=client) as (read, write, _),
@@ -56,8 +66,13 @@ async def test_mcp_authorization(
             "result": [subject.json()]
         }
     assert (await client.post("/api/auth/logout")).status_code == 204
+    assert (await client.post(URL)).status_code == 401
+    revoked = await client.delete(
+        f"/api/auth/tokens/{token['id']}", headers=authorized_session.headers
+    )
+    assert revoked.status_code == 204
     assert (
-        await client.post(URL, headers={"Authorization": f"Bearer {other.token}"})
+        await client.post(URL, headers={"Authorization": f"Bearer {token['token']}"})
     ).status_code == 401
 
 

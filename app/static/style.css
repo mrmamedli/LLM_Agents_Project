@@ -511,3 +511,26 @@ blockquote {
   .account-email { display: none; }
   .view { padding: 20px 16px; }
 }
+
+/* Account access */
+.access-panel {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: clamp(18px, 4vw, 32px);
+  width: min(94vw, 620px);
+  overflow-wrap: anywhere;
+  box-shadow: 0 16px 48px #10182818;
+}
+.access-panel::backdrop { background: #10182870; }
+.access-panel > * + * { margin-top: 16px; }
+.access-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.access-note { color: var(--muted); font-size: 14px; }
+#token-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+#token-form .field:first-child { flex: 1 1 180px; }
+#token-form .btn, #token-form select { min-height: 46px; }
+#token-reveal { background: var(--accent-soft); padding: 16px; border-radius: var(--radius); }
+#token-reveal .btn { margin: 12px 12px 0 0; }
+#token-value { font-family: monospace; }
+#token-list .access-actions { border-top: 1px solid var(--border); padding: 12px 0; }
