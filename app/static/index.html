@@ -101,9 +101,41 @@
     </form>
     <div class="account-menu">
       <span id="account-email" class="account-email"></span>
+      <button id="access" class="btn" type="button">API-токены</button>
       <button id="logout" class="btn" type="button">Выйти</button>
     </div>
   </header>
+
+  <dialog id="access-dialog" class="access-panel" aria-labelledby="access-title">
+    <div class="access-actions">
+      <h2 id="access-title">API-токены</h2>
+      <button id="access-close" class="btn" type="button">Закрыть</button>
+    </div>
+    <p class="access-note">Персональный токен действует от имени вашего аккаунта и даёт доступ к чтению, изменению и удалению учебных данных через API, а также к инструментам MCP.</p>
+    <form id="token-form" autocomplete="off">
+      <label class="field"><span>Название токена</span>
+        <input id="token-name" required maxlength="100" placeholder="Например, Codex">
+      </label>
+      <label class="field"><span>Срок действия</span>
+        <select id="token-days">
+          <option value="7">7 дней</option><option value="30">30 дней</option>
+          <option value="90" selected>90 дней</option><option value="365">365 дней</option>
+        </select>
+      </label>
+      <button type="submit" class="btn primary">Создать</button>
+    </form>
+    <div id="token-reveal" class="hidden" role="status">
+      <label class="field"><span>Сохраните токен. Он показывается один раз.</span>
+        <input id="token-value" readonly autocomplete="off" spellcheck="false">
+      </label>
+      <p class="access-note">Для Codex сохраните значение в переменной окружения <code>STUDYHUB_API_TOKEN</code> без префикса Bearer.</p>
+      <button id="token-copy" type="button" class="btn">Копировать</button>
+      <button id="token-hide" type="button" class="link">Скрыть</button>
+    </div>
+    <p id="access-message" class="hidden" role="alert"></p>
+    <h3>Ваши токены</h3>
+    <div id="token-list" aria-live="polite"></div>
+  </dialog>
 
   <main id="view" class="view hidden"></main>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>

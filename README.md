@@ -19,6 +19,14 @@ materials, tracks deadlines and exports an iCalendar feed. The HTTP contract is 
 The [studyhub_mcp](studyhub_mcp/) package serves Streamable HTTP at `/mcp` in the API process. Authentication is
 enabled by default. For local single-user use, set `LOCAL_NO_AUTH=true` and
 keep `APP_HOST=127.0.0.1`. The UI and MCP will share an isolated local profile.
+For a personal account, create a token under **API-токены** in the StudyHub UI.
+Set `STUDYHUB_API_TOKEN` in the Codex process environment, then configure the
+server with your deployment URL and restart Codex.
+
+```bash
+codex mcp add studyhub --url https://studyhub.example.com/mcp --bearer-token-env-var STUDYHUB_API_TOKEN
+```
+
 See [Codex setup, tools and authentication](docs/deployment.md#studyhub-mcp).
 
 ## Local development

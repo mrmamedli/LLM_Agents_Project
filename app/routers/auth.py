@@ -12,6 +12,7 @@ from app.routers.common import SessionId
 from app.schemas import CurrentUserOut, EmailPassword, EmailRequest, EmailVerification
 from app.security import (
     SESSION_COOKIE_NAME,
+    BrowserUser,
     CurrentUser,
     DatabaseSession,
     expires_in,
@@ -148,7 +149,7 @@ async def logout(
     response: Response,
     session_id: SessionId,
     db: DatabaseSession,
-    current_user: CurrentUser,
+    current_user: BrowserUser,
     settings: AppSettings,
 ) -> None:
     del current_user

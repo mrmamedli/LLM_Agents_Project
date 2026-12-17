@@ -74,7 +74,7 @@ PostgreSQL хранит предметы, метаданные файлов, ф�
 Модуль [server.py](../studyhub_mcp/server.py) подключает Streamable HTTP к
 `POST /mcp` и регистрирует инструменты из [tools/](../studyhub_mcp/tools/).
 Для каждого запроса [client.py](../studyhub_mcp/client.py) создаёт отдельный
-HTTP-клиент, проверяет сессию через `GET /api/auth/me` и передаёт вызовы
+HTTP-клиент, проверяет сессию или персональный токен через `GET /api/auth/me` и передаёт вызовы
 в REST API через `httpx.ASGITransport`. Оба интерфейса работают в одном
 процессе и используют общие проверки прав и валидацию FastAPI.
 

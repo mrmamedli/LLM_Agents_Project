@@ -38,6 +38,22 @@ class CurrentUserOut(ApiModel):
     email: EmailStr
 
 
+class TokenCreate(ApiModel):
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    expires_in_days: int = Field(default=90, ge=1, le=365)
+
+
+class TokenInfo(ApiModel):
+    id: UUID
+    name: str
+    created_at: datetime
+    expires_at: datetime
+
+
+class TokenCreated(TokenInfo):
+    token: str
+
+
 class SubjectCreate(ApiModel):
     name: str = Field(min_length=1, max_length=255)
 

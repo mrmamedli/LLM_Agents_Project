@@ -158,6 +158,7 @@ function setAuthMode(mode) {
 
 function showAuth(mode = "login", message = "", kind = "error") {
   clearTimeout(state.pollTimer);
+  $("#access-dialog").close();
   state.authenticated = false;
   state.subjects = [];
   state.view = null;
@@ -183,6 +184,7 @@ function showVerification(email, message = "") {
 async function enterApp(user) {
   state.authenticated = true;
   if (!user.local_mode) rememberEmail(user.email);
+  $("#access").classList.toggle("hidden", Boolean(user.local_mode));
   state.subjects = await api("/subjects");
   $("#auth-view").classList.add("hidden");
   $("#app-header").classList.remove("hidden");
@@ -1088,6 +1090,96 @@ function calendarSections(deadlines) {
   return sections;
 }
 
+// ---------- account access ----------
+
+function hideToken() {
+  $("#token-value").value = "";
+  $("#token-reveal").classList.add("hidden");
+  $("#token-form").classList.remove("hidden");
+  $("#token-copy").textContent = "Копировать";
+}
+
+async function refreshAccess() {
+  const list = $("#token-list");
+  try {
+    const tokens = await api("/auth/tokens");
+    list.replaceChildren();
+    if (!tokens.length) list.textContent = "Пока нет токенов.";
+    for (const token of tokens) {
+      const expires = new Date(token.expires_at);
+      const validity = expires <= new Date() ? "Срок истёк" : "До " + expires.toLocaleString("ru-RU");
+      const revoke = h("button", { class: "btn danger", type: "button" }, "Отозвать");
+      revoke.onclick = async () => {
+        if (!confirm("Отозвать токен «" + token.name + "»?")) return;
+        revoke.disabled = true;
+        try {
+          await api("/auth/tokens/" + token.id, { method: "DELETE" });
+          hideToken();
+          setInlineMessage($("#access-message"), "Доступ отозван.", "success");
+          await refreshAccess();
+        } catch (error) {
+          revoke.disabled = false;
+          setInlineMessage($("#access-message"), friendlyError(error));
+        }
+      };
+      list.append(h("div", { class: "access-actions" },
+        h("div", {}, h("strong", {}, token.name), h("p", { class: "access-note" }, validity)),
+        revoke,
+      ));
+    }
+  } catch (error) {
+    setInlineMessage($("#access-message"), friendlyError(error));
+  }
+}
+
+function setupAccess() {
+  const dialog = $("#access-dialog");
+  $("#access").onclick = () => {
+    setInlineMessage($("#access-message"));
+    $("#token-list").textContent = "Загрузка…";
+    dialog.showModal();
+    refreshAccess();
+  };
+  $("#access-close").onclick = () => dialog.close();
+  dialog.onclose = () => {
+    hideToken();
+    $("#token-form").reset();
+    $("#token-list").replaceChildren();
+  };
+  $("#token-hide").onclick = hideToken;
+  $("#token-copy").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($("#token-value").value);
+      $("#token-copy").textContent = "Скопировано";
+    } catch {
+      $("#token-value").select();
+      $("#token-copy").textContent = "Скопируйте выделенный текст";
+    }
+  };
+  $("#token-form").onsubmit = async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    setInlineMessage($("#access-message"));
+    setBusy(form, true);
+    try {
+      const result = await api("/auth/tokens", jsonRequest("POST", {
+        name: $("#token-name").value.trim(), expires_in_days: Number($("#token-days").value),
+      }));
+      if (!dialog.open) return;
+      form.reset();
+      form.classList.add("hidden");
+      $("#token-reveal").classList.remove("hidden");
+      $("#token-value").value = result.token;
+      $("#token-value").select();
+      await refreshAccess();
+    } catch (error) {
+      setInlineMessage($("#access-message"), friendlyError(error));
+    } finally {
+      setBusy(form, false);
+    }
+  };
+}
+
 // ---------- start ----------
 
 async function init() {
@@ -1099,6 +1191,7 @@ async function init() {
   $("#verification-form").addEventListener("submit", verifyEmail);
   $("#resend-verification").addEventListener("click", resendVerification);
   $("#back-to-login").addEventListener("click", () => showAuth("login"));
+  setupAccess();
   $("#logout").addEventListener("click", logout);
   $("#login-email").value = state.accountEmail;
   try {

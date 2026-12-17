@@ -4,11 +4,14 @@ info:
   version: 1.0.0
   description: |
     API для загрузки учебных материалов, просмотра результатов фоновой обработки и управления дедлайнами.
-    Сессия передаётся в заголовке `Cookie: session_id=...`.
+    Для веб-сессии используйте `Cookie: session_id=...`.
+    Для интеграций используйте `Authorization: Bearer <персональный токен>`.
+    Если указаны оба способа, приоритет у заголовка Authorization.
 servers:
   - url: /
 security:
   - CookieAuth: []
+  - BearerAuth: []
 tags:
   - name: Auth
   - name: Subjects
@@ -110,6 +113,7 @@ paths:
     post:
       tags: [Auth]
       operationId: logout
+      security: [{CookieAuth: []}]
       summary: Завершить сессию
       responses:
         '204':
@@ -119,6 +123,75 @@ paths:
               description: Cookie `session_id` удалена.
               schema:
                 type: string
+        '401':
+          description: Отсутствует действующая сессия.
+        '403':
+          description: Выход недоступен с токеном или в локальном режиме.
+  /api/auth/tokens:
+    get:
+      tags: [Auth]
+      operationId: listAccountTokens
+      security: [{CookieAuth: []}]
+      summary: Получить токены текущего пользователя без секретных значений
+      responses:
+        '200':
+          description: Токены от новых к старым, включая истёкшие.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TokenInfo'
+        '401':
+          description: Отсутствует действующая сессия.
+        '403':
+          description: Требуется вход через браузер.
+    post:
+      tags: [Auth]
+      operationId: createApiToken
+      security: [{CookieAuth: []}]
+      summary: Выпустить персональный токен для REST и MCP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenCreate'
+      responses:
+        '201':
+          description: Секрет доступен только в этом ответе.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenCreated'
+        '401':
+          description: Отсутствует действующая сессия.
+        '403':
+          description: Требуется веб-сессия с допустимым Origin.
+        '415':
+          description: Требуется application/json.
+        '422':
+          description: Некорректное имя или срок действия.
+  /api/auth/tokens/{token_id}:
+    delete:
+      tags: [Auth]
+      operationId: revokeAccountToken
+      security: [{CookieAuth: []}]
+      summary: Отозвать персональный токен
+      parameters:
+        - name: token_id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '204':
+          description: Токен отозван.
+        '401':
+          description: Отсутствует действующая сессия.
+        '403':
+          description: Требуется веб-сессия с допустимым Origin.
+        '404':
+          description: Токен текущего пользователя не найден.
   /api/subjects:
     get:
       tags: [Subjects]
@@ -418,6 +491,10 @@ paths:
                 type: string
 components:
   securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: Персональный API-токен из настроек аккаунта StudyHub.
     CookieAuth:
       type: apiKey
       in: cookie
@@ -457,6 +534,27 @@ components:
         format: uuid
       description: Фильтр по UUID предмета; при отсутствии возвращаются данные всех предметов.
   schemas:
+    TokenCreate:
+      type: object
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 100}
+        expires_in_days: {type: integer, minimum: 1, maximum: 365, default: 90}
+    TokenInfo:
+      type: object
+      required: [id, name, created_at, expires_at]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        created_at: {type: string, format: date-time}
+        expires_at: {type: string, format: date-time}
+    TokenCreated:
+      allOf:
+        - $ref: '#/components/schemas/TokenInfo'
+        - type: object
+          required: [token]
+          properties:
+            token: {type: string, readOnly: true}
     CurrentUserOut:
       type: object
       required: [id, email]
