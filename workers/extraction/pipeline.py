@@ -2,16 +2,19 @@
 
 import asyncio
 from collections.abc import Iterator
+from functools import partial
 from pathlib import Path
 
 from sqlalchemy import select
 
-from app.config import get_settings
-from app.models import DocumentFile, MaterialPassage
-from app.services.asr import UnreadableRecording
-from app.services.audio_reader import iter_audio_passages
-from app.services.file_queue import Job, Sessions, fail, publish_passages
-from app.services.pdf_reader import iter_page_text
+from studyhub_core.config import get_settings
+from studyhub_core.models import DocumentFile, MaterialPassage
+from studyhub_core.statuses import ProcessingStage
+from workers.extraction.asr import UnreadableRecording
+from workers.extraction.audio_reader import iter_audio_passages
+from workers.extraction.pdf_reader import iter_page_text
+from workers.file_queue import Job, Sessions, fail, publish_passages
+from workers.runtime import run_once
 
 
 def split_passage(item: MaterialPassage, *, overlap: int) -> Iterator[MaterialPassage]:
@@ -66,3 +69,8 @@ async def extract_file(sessions: Sessions, job: Job, storage: Path) -> None:
         await fail(sessions, job, "Файл не содержит распознанного текста или речи.")
         return
     await publish_passages(sessions, job, passages)
+
+
+async def run_extraction(sessions: Sessions, storage: Path | None = None) -> bool:
+    handler = partial(extract_file, storage=storage or get_settings().storage_path)
+    return await run_once(sessions, ProcessingStage.EXTRACTION, handler)

@@ -3,12 +3,12 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Response, status
 from sqlalchemy import select
 
-from app.models import Subject
 from app.routers.files import get_owned_subject
 from app.schemas import MaterialAnswer, MaterialQuestion, SearchResults, SubjectCreate, SubjectOut
 from app.security import CurrentUser, DatabaseSession
 from app.services.material_qa import MaterialModelUnavailable, answer_question
 from app.services.retrieval import retrieve
+from studyhub_core.models import Subject
 
 router = APIRouter(prefix="/api/subjects", tags=["Subjects"])
 

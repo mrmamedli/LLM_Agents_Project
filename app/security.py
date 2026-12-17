@@ -10,10 +10,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import Settings, get_settings
-from app.db import get_db
-from app.models import AccountToken, User, UserSession
 from app.routers.common import BearerCredentials, SessionId
+from studyhub_core.config import Settings, get_settings
+from studyhub_core.db import get_db
+from studyhub_core.models import AccountToken, User, UserSession
 
 LOCAL_USER_ID = UUID("ca3135cf-eb8e-4e56-93e9-03688b2f3eee")
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]")

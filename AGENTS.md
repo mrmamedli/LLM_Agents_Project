@@ -16,8 +16,11 @@ contract is defined in `openapi.yaml`.
 Backend code is organized as follows:
 
 - `app/routers/` contains HTTP endpoints.
-- `app/services/` contains application services and external integrations.
-- `app/models.py` contains SQLAlchemy models.
+- `app/services/` contains API services, including file enqueueing and retrieval.
+- `studyhub_core/` contains shared settings, database access, statuses and the embedding client.
+- `workers/` contains the queue consumer, runtime, extraction, analysis and embedding processes.
+- `studyhub_mcp/` exposes the API to MCP clients.
+- `studyhub_core/models.py` contains SQLAlchemy models.
 - `app/schemas.py` contains API request and response schemas.
 - `tests/` contains asynchronous API and service tests.
 - `docs/` contains architecture, deployment and evaluation notes.
@@ -66,13 +69,14 @@ poetry run ruff check .
 Run strict type checking:
 
 ```bash
-poetry run mypy app tests
+poetry run mypy app studyhub_core studyhub_mcp workers tests
 ```
 
-Run all tests:
+Run tests only through `make pytest`. Docker Compose must be running.
+For a subset, use `make pytest TEST_SRC=tests/test_worker.py`.
 
 ```bash
-poetry run pytest
+make pytest
 ```
 
 Run all quality checks before handing work back:
@@ -80,8 +84,8 @@ Run all quality checks before handing work back:
 ```bash
 poetry run ruff format --check .
 poetry run ruff check .
-poetry run mypy app tests
-poetry run pytest
+poetry run mypy app studyhub_core studyhub_mcp workers tests
+make pytest
 ```
 
 ## Repository rules

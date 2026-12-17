@@ -15,13 +15,13 @@ from fastapi.responses import FileResponse
 from sqlalchemy import delete, select
 from sqlalchemy.orm import selectinload
 
-from app.config import Settings, get_settings
-from app.models import Deadline, DocumentFile, Subject, deadline_related_files
 from app.schemas import DeadlineOut, FileCard, FileOut, SummaryOut
 from app.security import CurrentUser, DatabaseSession
 from app.services.file_queue import enqueue
 from app.services.storage import MEDIA_TYPES, UploadTooLarge, delete_file, save_upload
-from app.statuses import FileStatus
+from studyhub_core.config import Settings, get_settings
+from studyhub_core.models import Deadline, DocumentFile, Subject, deadline_related_files
+from studyhub_core.statuses import FileStatus
 
 router = APIRouter(tags=["Files"])
 AppSettings = Annotated[Settings, Depends(get_settings)]

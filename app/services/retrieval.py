@@ -11,11 +11,11 @@ import numpy as np
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
-from app.models import DocumentFile, StoredPassage
 from app.schemas import MaterialSource
-from app.services import embeddings
-from app.statuses import FileStatus
+from studyhub_core import embeddings
+from studyhub_core.config import get_settings
+from studyhub_core.models import DocumentFile, StoredPassage
+from studyhub_core.statuses import FileStatus
 
 logger = logging.getLogger(__name__)
 WORDS = re.compile(r"[^\W_]+")
@@ -191,7 +191,7 @@ async def retrieve(
     candidates = max(15, limit)
     lexical = await asyncio.to_thread(index.search, question, candidates)
     semantic = []
-    if has_vectors and db.get_bind().dialect.name == "postgresql":
+    if has_vectors:
         semantic = await _semantic(db, subject_id, question, candidates)
     ids = fuse(lexical, semantic, limit)
     if not ids:

@@ -6,8 +6,13 @@ import av
 import numpy as np
 import pytest
 
-from app.services.asr import SAMPLE_RATE, SpeechSegment, UnreadableRecording, iter_audio_windows
-from app.services.audio_reader import iter_audio_passages
+from workers.extraction.asr import (
+    SAMPLE_RATE,
+    SpeechSegment,
+    UnreadableRecording,
+    iter_audio_windows,
+)
+from workers.extraction.audio_reader import iter_audio_passages
 
 
 def test_decode_windows_preserve_sample_positions(tmp_path: Path) -> None:

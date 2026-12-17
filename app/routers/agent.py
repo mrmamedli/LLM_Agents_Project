@@ -7,12 +7,12 @@ from fastapi import APIRouter, status
 from pydantic import BaseModel
 from sqlalchemy import func, select
 
-from app.config import get_settings
-from app.models import Deadline
 from app.routers.files import get_owned_file
 from app.security import CurrentUser, DatabaseSession
 from app.services.file_queue import enqueue
-from app.statuses import AgentStatus, FileStatus
+from studyhub_core.config import get_settings
+from studyhub_core.models import Deadline
+from studyhub_core.statuses import AgentStatus, FileStatus
 
 router = APIRouter(prefix="/api/agent", tags=["Agent"])
 

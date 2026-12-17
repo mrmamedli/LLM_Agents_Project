@@ -3,7 +3,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import delete, select
 
-from app.models import AccountToken
 from app.schemas import TokenCreate, TokenCreated, TokenInfo
 from app.security import (
     TOKEN_PREFIX,
@@ -13,6 +12,7 @@ from app.security import (
     new_token,
     token_digest,
 )
+from studyhub_core.models import AccountToken
 
 
 async def token_request(request: Request, response: Response) -> None:

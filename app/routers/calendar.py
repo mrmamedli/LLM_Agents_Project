@@ -4,10 +4,10 @@ from fastapi import APIRouter, Response
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app.models import Deadline, Subject
 from app.schemas import DeadlineOut
 from app.security import CurrentUser, DatabaseSession
 from app.services.ics_export import export_ics
+from studyhub_core.models import Deadline, Subject
 
 router = APIRouter(tags=["Calendar"])
 

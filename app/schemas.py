@@ -13,7 +13,7 @@ from pydantic import (
     field_validator,
 )
 
-from app.statuses import DeadlineStatus, FileStatus
+from studyhub_core.statuses import DeadlineStatus, FileStatus
 
 
 class ApiModel(BaseModel):

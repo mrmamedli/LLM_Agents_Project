@@ -6,8 +6,6 @@ from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
 
-from app.config import Settings, get_settings
-from app.models import User, UserSession
 from app.routers.common import SessionId
 from app.schemas import CurrentUserOut, EmailPassword, EmailRequest, EmailVerification
 from app.security import (
@@ -21,6 +19,8 @@ from app.security import (
     verify_password,
 )
 from app.services.mailer import send_verification_email
+from studyhub_core.config import Settings, get_settings
+from studyhub_core.models import User, UserSession
 
 AppSettings = Annotated[Settings, Depends(get_settings)]
 

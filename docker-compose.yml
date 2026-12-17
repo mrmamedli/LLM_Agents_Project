@@ -20,6 +20,10 @@ x-queue: &queue
   WORKER_POLL_SECONDS:
   WORKER_MAX_ATTEMPTS:
 
+x-after-migrations: &after-migrations
+  migrate:
+    condition: service_completed_successfully
+
 services:
   database:
     image: pgvector/pgvector:pg17
@@ -36,10 +40,20 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
+  migrate:
+    build:
+      context: .
+      target: migrations
+    environment: *database
+    depends_on:
+      database:
+        condition: service_healthy
+
   backend:
     build:
       context: .
-      dockerfile: Dockerfile
+      target: api
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
     restart: unless-stopped
     environment:
       <<: [*database, *llm, *embeddings]
@@ -70,9 +84,7 @@ services:
       SMTP_START_TLS: ${SMTP_START_TLS:-false}
       SMTP_USE_TLS:
       SMTP_TIMEOUT_SECONDS:
-    depends_on:
-      database:
-        condition: service_healthy
+    depends_on: *after-migrations
     healthcheck:
       test:
         [
@@ -92,8 +104,7 @@ services:
     scale: ${PROCESSING_WORKER_REPLICAS:-1}
     build:
       context: .
-      dockerfile: Dockerfile
-    command: ["python", "-m", "app.processing_worker"]
+      target: extraction
     restart: unless-stopped
     stop_grace_period: 60s
     environment:
@@ -108,9 +119,7 @@ services:
       ASR_MODEL:
       ASR_CPU_THREADS:
       ASR_WINDOW_SECONDS:
-    depends_on:
-      backend:
-        condition: service_healthy
+    depends_on: *after-migrations
     volumes:
       - uploads:/app/data/uploads:ro
       - model_cache:/app/data/models
@@ -119,8 +128,7 @@ services:
     scale: ${LLM_WORKER_REPLICAS:-1}
     build:
       context: .
-      dockerfile: Dockerfile
-    command: ["python", "-m", "app.llm_worker"]
+      target: analysis
     restart: unless-stopped
     stop_grace_period: 60s
     environment:
@@ -129,22 +137,19 @@ services:
       LLM_ANALYSIS_RETRIES:
       LLM_BATCH_CHARS:
       LLM_BATCH_PASSAGES:
-    depends_on:
-      backend:
-        condition: service_healthy
+    depends_on: *after-migrations
 
   embedding-worker:
-    build: .
-    command: ["python", "-m", "app.embedding_worker"]
+    build:
+      context: .
+      target: embedding
     restart: unless-stopped
     environment:
       <<: [*database, *embeddings]
       WORKER_POLL_SECONDS:
       EMBEDDING_BATCH_SIZE:
       EMBEDDING_TIMEOUT_SECONDS:
-    depends_on:
-      backend:
-        condition: service_healthy
+    depends_on: *after-migrations
 
   frontend:
     build:

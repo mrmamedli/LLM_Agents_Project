@@ -5,11 +5,12 @@ import pymupdf
 import pytest
 from httpx import AsyncClient
 
-from app.config import Settings
-from app.processing_worker import run_extraction
-from app.services import material_qa, processing
+from app.services import material_qa
 from app.services.retrieval import BM25Index
+from studyhub_core.config import Settings
 from tests.conftest import AuthorizedSession, AuthorizedSessionFactory, TestSessionFactory
+from workers import analysis
+from workers.extraction.pipeline import run_extraction
 
 
 def pdf_with_text(path: Path, text: str, page_number: int = 1) -> bytes:
@@ -32,7 +33,7 @@ async def test_answers_from_pdf_beyond_page_twenty_and_reuses_index(
     test_settings: Settings,
 ) -> None:
     analyse = AsyncMock()
-    monkeypatch.setattr(processing, "analyse", analyse)
+    monkeypatch.setattr(analysis, "analyse", analyse)
     headers = authorized_session.headers
     subject = await client.post("/api/subjects", json={"name": "History"}, headers=headers)
     subject_url = f"/api/subjects/{subject.json()['id']}"

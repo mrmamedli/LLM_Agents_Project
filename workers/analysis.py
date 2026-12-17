@@ -1,5 +1,6 @@
 """Generate study notes and deadlines from the same passages used by RAG."""
 
+import asyncio
 import json
 from collections.abc import Iterator
 from datetime import date
@@ -9,17 +10,17 @@ from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 
-from app.config import get_settings
-from app.models import (
+from studyhub_core.config import get_settings
+from studyhub_core.models import (
     Deadline,
     DocumentFile,
     MaterialPassage,
     StoredPassage,
     deadline_related_files,
 )
-from app.statuses import DeadlineStatus, FileStatus
-
-from .file_queue import Job, Sessions
+from studyhub_core.statuses import DeadlineStatus, FileStatus, ProcessingStage
+from workers.file_queue import Job, Sessions
+from workers.runtime import run_once, run_worker
 
 
 class ExtractedDeadline(BaseModel):
@@ -171,3 +172,11 @@ async def analyse_file(sessions: Sessions, job: Job) -> None:
         document.doc_type = doc_type
         document.summary_text = summary
         document.summary_key_terms = terms
+
+
+async def run_analysis(sessions: Sessions) -> bool:
+    return await run_once(sessions, ProcessingStage.ANALYSIS, analyse_file)
+
+
+if __name__ == "__main__":
+    asyncio.run(run_worker(run_analysis))

@@ -4,33 +4,45 @@ version = "0.1.0"
 description = "Backend for study documents and deadlines"
 authors = ["StudyHub Team"]
 readme = "README.md"
-packages = [{ include = "app" }, { include = "studyhub_mcp" }]
+packages = [
+    { include = "app" },
+    { include = "studyhub_core" },
+    { include = "studyhub_mcp" },
+    { include = "workers" },
+]
 
 [tool.poetry.dependencies]
 python = "^3.12"
-aiosmtplib = "^3.0.2"
 asyncpg = "^0.30.0"
 email-validator = "^2.2.0"
-fastapi = "^0.115.0"
 pydantic-settings = "^2.7.0"
-python-multipart = "^0.0.20"
 sqlalchemy = { version = "^2.0.36", extras = ["asyncio"] }
+numpy = "^2.0"
+pgvector = ">=0.4.1,<1"
+httpx = "^0.28.0"
+
+[tool.poetry.group.migrations.dependencies]
+alembic = "^1.14.0"
+
+[tool.poetry.group.api.dependencies]
+aiosmtplib = "^3.0.2"
+fastapi = "^0.115.0"
+python-multipart = "^0.0.20"
 uvicorn = { version = "^0.34.0", extras = ["standard"] }
 icalendar = "^7.3.0"
-alembic = "^1.14.0"
+bm25s = ">=0.2.14,<1"
+mcp = ">=1.26,<2"
+
+[tool.poetry.group.llm.dependencies]
 langchain-core = "^1.6.12"
 langchain-openai = "^1.7.2"
+
+[tool.poetry.group.extraction.dependencies]
 pymupdf = "^2.0"
 faster-whisper = "1.2.1"
 av = ">=18.1.1,<19" # Faster Whisper still uses metadata_errors.
-numpy = "^2.0"
-bm25s = ">=0.2.14,<1"
-pgvector = ">=0.4.1,<1"
-httpx = "^0.28.0"
-mcp = ">=1.26,<2"
 
 [tool.poetry.group.dev.dependencies]
-aiosqlite = "^0.21.0"
 jiwer = "^4.0"
 mypy = "^1.14.0"
 pytest = "^8.3.0"

@@ -1,7 +1,7 @@
 from httpx import AsyncClient
 from sqlalchemy import select
 
-from app.models import Subject
+from studyhub_core.models import Subject
 from tests.conftest import AuthorizedSession, AuthorizedSessionFactory, TestSessionFactory
 
 

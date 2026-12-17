@@ -4,9 +4,9 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 
-from app.config import Settings
-from app.models import User, UserSession
 from app.security import hash_password, verify_password
+from studyhub_core.config import Settings
+from studyhub_core.models import User, UserSession
 from tests.conftest import TestSessionFactory
 
 

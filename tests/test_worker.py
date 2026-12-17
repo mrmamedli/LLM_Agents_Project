@@ -7,15 +7,16 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy import select, update
 
-from app.config import get_settings
-from app.llm_worker import run_analysis
-from app.models import DocumentFile, StoredPassage
-from app.processing_worker import run_extraction
-from app.services import extraction, processing
-from app.services.file_queue import Job, Sessions, claim, publish_passages, renew
-from app.statuses import FileStatus, ProcessingStage
+from studyhub_core.config import get_settings
+from studyhub_core.models import DocumentFile, StoredPassage
+from studyhub_core.statuses import FileStatus, ProcessingStage
 from tests.conftest import AuthorizedSession
 from tests.test_files import create_document, create_subject
+from workers import analysis
+from workers.analysis import run_analysis
+from workers.extraction import pipeline
+from workers.extraction.pipeline import run_extraction
+from workers.file_queue import Job, Sessions, claim, publish_passages, renew
 
 
 async def expire(sessions: Sessions, job: Job) -> None:
@@ -62,7 +63,7 @@ async def test_stale_worker_cannot_overwrite_recovered_job(
     subject = await create_subject(sessions, authorized_session.user.id)
     doc = await create_document(sessions, subject.id)
     extract = Mock(return_value=[{"text": "source", "page": 1}])
-    monkeypatch.setattr(extraction, "index_material", extract)
+    monkeypatch.setattr(pipeline, "index_material", extract)
     assert await run_extraction(sessions, tmp_path)
     started, finish = asyncio.Event(), asyncio.Event()
 
@@ -73,7 +74,7 @@ async def test_stale_worker_cannot_overwrite_recovered_job(
             raise RuntimeError("stale failure")
         return "lecture", "stale", [], []
 
-    monkeypatch.setattr(processing, "analyse", delayed_analysis)
+    monkeypatch.setattr(analysis, "analyse", delayed_analysis)
     async with asyncio.TaskGroup() as group:
         group.create_task(run_analysis(sessions))
         try:
@@ -84,7 +85,7 @@ async def test_stale_worker_cannot_overwrite_recovered_job(
                 job = Job(doc.id, row.run_id, ProcessingStage.ANALYSIS)
             await expire(sessions, job)
             monkeypatch.setattr(
-                processing, "analyse", AsyncMock(return_value=("lecture", "new", [], []))
+                analysis, "analyse", AsyncMock(return_value=("lecture", "new", [], []))
             )
             assert await run_analysis(sessions)
             assert not await renew(sessions, job)
@@ -126,11 +127,9 @@ async def test_sync_agent_waits_for_worker(
     subject = await create_subject(test_session_factory, authorized_session.user.id)
     doc = await create_document(test_session_factory, subject.id, status=FileStatus.PROCESSED)
     monkeypatch.setattr(
-        extraction, "index_material", Mock(return_value=[{"text": "sample", "page": 1}])
+        pipeline, "index_material", Mock(return_value=[{"text": "sample", "page": 1}])
     )
-    monkeypatch.setattr(
-        processing, "analyse", AsyncMock(return_value=("lecture", "summary", [], []))
-    )
+    monkeypatch.setattr(analysis, "analyse", AsyncMock(return_value=("lecture", "summary", [], [])))
 
     async def worker() -> None:
         while not await run_extraction(test_session_factory, tmp_path):
@@ -151,7 +150,6 @@ async def test_sync_agent_waits_for_worker(
     assert payload["deadlines_saved"] == 0 and payload["summary_saved"]
 
 
-@pytest.mark.skipif(not get_settings().test_postgres_url, reason="requires PostgreSQL")
 async def test_postgres_workers_skip_locks_and_claim_once(
     test_session_factory: Sessions,
     authorized_session: AuthorizedSession,
@@ -184,8 +182,8 @@ async def test_analysis_failure_requeues_only_analysis(
     subject = await create_subject(sessions, authorized_session.user.id)
     doc = await create_document(sessions, subject.id)
     extract = Mock(return_value=[{"text": "source", "page": 1}])
-    monkeypatch.setattr(extraction, "index_material", extract)
-    monkeypatch.setattr(processing, "analyse", AsyncMock(side_effect=RuntimeError("model offline")))
+    monkeypatch.setattr(pipeline, "index_material", extract)
+    monkeypatch.setattr(analysis, "analyse", AsyncMock(side_effect=RuntimeError("model offline")))
 
     assert await run_extraction(sessions, tmp_path)
     async with sessions() as db:
@@ -205,7 +203,7 @@ async def test_analysis_failure_requeues_only_analysis(
     )
     assert response.status_code == 202
     assert await claim(sessions, ProcessingStage.EXTRACTION) is None
-    monkeypatch.setattr(processing, "analyse", AsyncMock(return_value=("lecture", "ok", [], [])))
+    monkeypatch.setattr(analysis, "analyse", AsyncMock(return_value=("lecture", "ok", [], [])))
     assert await run_analysis(sessions)
     async with sessions() as db:
         row = await db.get(DocumentFile, doc.id)

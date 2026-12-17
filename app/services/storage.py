@@ -4,7 +4,7 @@ from pathlib import Path
 from fastapi import UploadFile
 from starlette.concurrency import run_in_threadpool
 
-from app.config import Settings
+from studyhub_core.config import Settings
 
 CHUNK_SIZE = 1024 * 1024
 MEDIA_TYPES = {

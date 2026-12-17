@@ -4,8 +4,8 @@ from typing import Any
 import pytest
 from pydantic import SecretStr
 
-from app.config import Settings
 from app.services.mailer import send_verification_email
+from studyhub_core.config import Settings
 
 
 async def test_send_verification_email_builds_message_and_uses_smtp_settings(
