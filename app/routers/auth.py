@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from starlette.concurrency import run_in_threadpool
@@ -21,13 +21,23 @@ from app.security import (
 )
 from app.services.mailer import send_verification_email
 
-router = APIRouter(prefix="/api/auth", tags=["Auth"])
 AppSettings = Annotated[Settings, Depends(get_settings)]
 
 
-@router.get("/me", response_model=CurrentUserOut, operation_id="getCurrentUser")
-async def get_current_user(current_user: CurrentUser) -> User:
-    return current_user
+async def check_auth_mode(request: Request, settings: AppSettings) -> None:
+    if settings.local_no_auth and request.method != "GET":
+        raise HTTPException(403, "Account management is disabled in local mode")
+
+
+router = APIRouter(prefix="/api/auth", tags=["Auth"], dependencies=[Depends(check_auth_mode)])
+
+
+@router.get("/me", response_model_exclude_unset=True, operation_id="getCurrentUser")
+async def get_current_user(current_user: CurrentUser, settings: AppSettings) -> CurrentUserOut:
+    profile = CurrentUserOut.model_validate(current_user)
+    if settings.local_no_auth:
+        profile.local_mode = True
+    return profile
 
 
 @router.post("/register", status_code=status.HTTP_201_CREATED, operation_id="register")

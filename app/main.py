@@ -1,8 +1,11 @@
 from fastapi import FastAPI
+from starlette.routing import Route
 
 from app.routers import agent, auth, calendar, deadlines, files, subjects
+from studyhub_mcp.server import MCPRoute, lifespan
 
 app = FastAPI(
+    lifespan=lifespan,
     title="API учебных документов и дедлайнов",
     version="1.0.0",
     description=(
@@ -10,6 +13,7 @@ app = FastAPI(
     ),
 )
 
+app.router.routes.append(Route("/mcp", MCPRoute(), methods=["POST"]))
 app.include_router(auth.router)
 app.include_router(subjects.router)
 app.include_router(files.router)
