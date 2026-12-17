@@ -1,0 +1,10 @@
+interface:
+  display_name: "Учебный план"
+  short_description: "Расписание и дедлайны по предметам StudyHub"
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "studyhub"
+      description: "StudyHub"
+      transport: "streamable_http"
+      url: "http://127.0.0.1:8080/mcp"

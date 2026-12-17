@@ -1,0 +1,10 @@
+interface:
+  display_name: "Подготовка к экзамену"
+  short_description: "Самопроверка по лекциям курса в StudyHub"
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "studyhub"
+      description: "StudyHub"
+      transport: "streamable_http"
+      url: "http://127.0.0.1:8080/mcp"

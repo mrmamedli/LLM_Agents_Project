@@ -1,0 +1,26 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "studyhub",
+  "version": "0.1.0",
+  "description": "Помощник для работы с учебными материалами и дедлайнами в локальном StudyHub.",
+  "author": {
+    "name": "StudyHub Team"
+  },
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "StudyHub",
+        "shortDescription": "Лекции, домашние задания, экзамены и учебный план",
+        "longDescription": "Сопоставляйте код с условиями задания, разбирайте лекции со ссылками на источники, тренируйтесь перед экзаменом и планируйте неделю по дедлайнам. Требуется запущенный локальный StudyHub.",
+        "developerName": "StudyHub Team",
+        "category": "Education",
+        "capabilities": ["Read", "Write"],
+        "defaultPrompt": [
+          "Проверь код в этом проекте по требованиям домашнего задания из StudyHub.",
+          "Составь вопросы для самопроверки по лекциям из StudyHub.",
+          "Составь план на неделю по моим дедлайнам в StudyHub."
+        ]
+      }
+    }
+  }
+}

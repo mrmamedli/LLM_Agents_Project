@@ -163,6 +163,50 @@ Nginx на весь запрос в `deploy/nginx.conf` и размер multipar
 Выберите один режим TLS, STARTTLS или TLS с начала соединения.
 На стенде с HTTPS установите `COOKIE_SECURE=true`.
 
+## Плагин StudyHub для Codex
+
+[Плагин](../plugins/studyhub/) объединяет четыре навыка и подключение к MCP.
+Он рассчитан на запущенный StudyHub. Для локального профиля на одном компьютере
+подготовьте [Docker и Ollama](#docker-compose-и-локальная-ollama-на-macos),
+затем выполните из корня репозитория
+
+```bash
+cp -n .env.example .env
+LOCAL_NO_AUTH=true make up
+codex plugin marketplace add .
+codex plugin add studyhub@studyhub-local
+codex plugin list --marketplace studyhub-local
+```
+
+Первая команда сохраняет существующий `.env`. В этом режиме все процессы с доступом
+к локальному порту используют один профиль. Оставьте `APP_HOST=127.0.0.1`.
+Для работы со своим аккаунтом запустите `make up` с `LOCAL_NO_AUTH=false`
+и настройте [авторизацию](#с-авторизацией).
+
+Codex читает [каталог](../.agents/plugins/marketplace.json) из локальной копии
+репозитория. [Встроенное подключение](../plugins/studyhub/mcp.json) использует
+`http://127.0.0.1:8080/mcp`. Отдельная команда `codex mcp add` для плагина
+не нужна. Если уже настроен сервер `studyhub` в `~/.codex/config.toml`, Codex
+использует его настройки. Так можно задать другой порт или адрес сервера.
+
+Для удалённого сервера установите только плагин из каталога и настройте
+[авторизацию](#с-авторизацией). Запускать локальный StudyHub не требуется.
+
+Откройте новый чат Codex. Для первой проверки попросите показать предметы
+в StudyHub. Если список пуст, создайте предмет в интерфейсе и загрузите
+лекцию или условие задания. Для явного вызова навыка используйте его полное имя.
+
+| Навык | Пример запроса |
+|---|---|
+| [Домашнее задание](../plugins/studyhub/skills/homework-assistant/SKILL.md) | `$studyhub:homework-assistant` Сверь мой ноутбук с заданием № 2 по машинному обучению. Покажи, где не выполнены критерии. |
+| [Подготовка к экзамену](../plugins/studyhub/skills/exam-preparation/SKILL.md) | `$studyhub:exam-preparation` Проведи устный зачёт по курсу LLM Agents. Задавай вопросы по одному. |
+| [Разбор лекции](../plugins/studyhub/skills/lecture-analysis/SKILL.md) | `$studyhub:lecture-analysis` Найди в записи занятия по RAG объяснение BM25 и укажи таймкод. |
+| [Учебный план](../plugins/studyhub/skills/study-planner/SKILL.md) | `$studyhub:study-planner` Распредели задания на ближайшие семь дней. По будням у меня есть по часу. |
+
+Если инструменты недоступны, проверьте `http://127.0.0.1:8080/health` и адрес
+сервера в настройках Codex. При ответе 401 проверьте [авторизацию](#с-авторизацией).
+Для удаления плагина используйте `codex plugin remove studyhub@studyhub-local`.
+
 ## StudyHub MCP
 
 FastAPI обслуживает MCP по Streamable HTTP на `/mcp`. Nginx передаёт туда запросы
@@ -171,7 +215,8 @@ FastAPI обслуживает MCP по Streamable HTTP на `/mcp`. Nginx пе�
 
 ### Локальный запуск без входа
 
-Используйте этот режим только на своём компьютере. В корне проекта выполните
+Для прямого подключения MCP без навыков используйте этот режим только на своём
+компьютере. В корне проекта выполните
 
 ```bash
 cp -n .env.example .env

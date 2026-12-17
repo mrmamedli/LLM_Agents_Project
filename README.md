@@ -16,6 +16,19 @@ materials, tracks deadlines and exports an iCalendar feed. The HTTP contract is 
 
 ## Codex and MCP
 
+The [StudyHub plugin](plugins/studyhub/) bundles the MCP connection and four
+skills for homework review, exam practice, lecture analysis and study planning.
+With StudyHub running locally on port 8080 in single-user mode, install from
+the repository root and start a new Codex chat.
+
+```bash
+codex plugin marketplace add .
+codex plugin add studyhub@studyhub-local
+```
+
+Try `$studyhub:study-planner` to plan the week from your deadlines.
+See the [plugin guide](docs/deployment.md#плагин-studyhub-для-codex) for all four skills.
+
 The [studyhub_mcp](studyhub_mcp/) package serves Streamable HTTP at `/mcp` in the API process. Authentication is
 enabled by default. For local single-user use, set `LOCAL_NO_AUTH=true` and
 keep `APP_HOST=127.0.0.1`. The UI and MCP will share an isolated local profile.
