@@ -8,7 +8,7 @@ from time import perf_counter
 
 from jiwer import process_words
 
-from app.config import get_settings
+from studyhub_core.config import get_settings
 
 from .asr import FasterWhisperRecognizer, recording_duration
 

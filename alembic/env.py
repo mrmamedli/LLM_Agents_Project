@@ -6,9 +6,9 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
-from app import models  # noqa: F401
-from app.config import get_settings
-from app.db import Base
+from studyhub_core import models  # noqa: F401
+from studyhub_core.config import get_settings
+from studyhub_core.db import Base
 
 config = context.config
 config.set_main_option(

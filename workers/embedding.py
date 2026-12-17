@@ -6,11 +6,11 @@ from datetime import timedelta
 
 from sqlalchemy import func, or_, select
 
-from app.config import get_settings
-from app.models import StoredPassage
-from app.services import embeddings
-from app.services.file_queue import Sessions
-from app.worker import run_worker
+from studyhub_core import embeddings
+from studyhub_core.config import get_settings
+from studyhub_core.models import StoredPassage
+from workers.file_queue import Sessions
+from workers.runtime import run_worker
 
 logger = logging.getLogger(__name__)
 

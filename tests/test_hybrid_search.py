@@ -5,14 +5,15 @@ import httpx
 import pytest
 from sqlalchemy import delete, select, update
 
-from app.config import get_settings
-from app.embedding_worker import run_embedding
-from app.models import EMBEDDING_DIM, DocumentFile, StoredPassage
-from app.services import embeddings, material_qa
-from app.services.file_queue import Sessions
+from app.services import material_qa
 from app.services.retrieval import BM25Index, fuse, retrieve
+from studyhub_core import embeddings
+from studyhub_core.config import get_settings
+from studyhub_core.models import EMBEDDING_DIM, DocumentFile, StoredPassage
 from tests.conftest import AuthorizedSession
 from tests.test_files import create_document, create_subject
+from workers.embedding import run_embedding
+from workers.file_queue import Sessions
 
 MATCH = [1.0, 0.0] + [0.0] * (EMBEDDING_DIM - 2)
 OTHER = [0.0, 1.0] + [0.0] * (EMBEDDING_DIM - 2)
@@ -114,7 +115,6 @@ async def test_cache_follows_file_changes(
         assert (await retrieve(db, subject.id, "Луна"))[0] == []
 
 
-@pytest.mark.skipif(not get_settings().test_postgres_url, reason="requires pgvector")
 async def test_pgvector_sources_and_fallback(
     test_session_factory: Sessions,
     authorized_session: AuthorizedSession,

@@ -8,12 +8,12 @@ from httpx import AsyncClient
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-from app.config import Settings
-from app.processing_worker import run_extraction
 from app.security import LOCAL_USER_ID
 from app.services import material_qa
+from studyhub_core.config import Settings
 from tests.conftest import AuthorizedSession, AuthorizedSessionFactory, TestSessionFactory
 from tests.test_material_qa import pdf_with_text
+from workers.extraction.pipeline import run_extraction
 
 URL = "http://127.0.0.1:8000/mcp"
 

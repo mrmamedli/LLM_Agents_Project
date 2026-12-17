@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pymupdf  # PyMuPDF
 
-from app.config import get_settings
+from studyhub_core.config import get_settings
 
 
 def _page_text(page: pymupdf.Page) -> str:

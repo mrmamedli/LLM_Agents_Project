@@ -7,7 +7,7 @@ from icalendar.cal import Event
 
 from app.schemas import DeadlineOut
 from app.services.ics_export import export_ics
-from app.statuses import DeadlineStatus
+from studyhub_core.statuses import DeadlineStatus
 
 
 def make_deadline(**overrides: Any) -> DeadlineOut:

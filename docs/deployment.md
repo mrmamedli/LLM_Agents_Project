@@ -3,7 +3,7 @@
 ## Настройки
 
 API, Alembic и три воркера получают настройки через `get_settings()` из
-[`app/config.py`](../app/config.py). Переменные процесса имеют приоритет
+[`studyhub_core/config.py`](../studyhub_core/config.py). Переменные процесса имеют приоритет
 над файлом `.env` в рабочем каталоге. Каждый процесс читает настройки один
 раз. После изменений перезапустите процессы, а для Compose выполните
 `docker compose up -d`, чтобы пересоздать контейнеры с изменившимся окружением.
@@ -24,11 +24,12 @@ cp -n .env.example .env
 make up
 ```
 
-Для запуска без интерфейса используйте `make workers`. Обе команды сначала
+Для запуска воркеров без API и интерфейса используйте `make workers`. Обе команды сначала
 выполняют `make ollama`. Если Ollama уже отвечает на `127.0.0.1:11434`,
 команда использует этот сервер. Иначе она запускает `ollama serve` в фоне и
 пишет журнал в `data/ollama.log`. После проверки готовности сервера команда
-скачивает недостающие модели и запускает через Compose БД, API и три воркера.
+скачивает недостающие модели. Обе команды запускают БД, миграции и три воркера.
+Команда `make up` дополнительно запускает API и интерфейс.
 При внешнем `DOCKER_OPENAI_BASE_URL` локально нужна только модель эмбеддингов.
 
 При переходе со старого Compose остановите прежний контейнер Ollama, если он
@@ -39,7 +40,8 @@ make up
 Интерфейс по умолчанию открывается на <http://localhost:8080>, Swagger UI
 доступен на <http://localhost:8080/docs>, проверка API находится по адресу
 <http://localhost:8080/health>. Порт интерфейса настраивается через `APP_PORT`.
-Перед запуском API контейнер применяет миграции Alembic.
+После проверки готовности PostgreSQL контейнер `migrate` применяет миграции Alembic.
+Если он завершится с ошибкой, проверьте `docker compose logs migrate`.
 
 В полном составе Compose также запускает Nginx, который передаёт запросы к API
 внутри сети Compose. Наружу публикуется только порт интерфейса. Контейнеры
@@ -60,7 +62,7 @@ make up
 С прежним файлом Compose выполните `docker compose down` без удаления томов.
 Миграция `20261216_0006` распределяет незавершённые задания по наличию
 сохранённых фрагментов и снимает прежние блокировки. Воркеры стартуют после
-проверки готовности API. При прямом запуске через `docker compose up` заранее
+успешного завершения миграций. При прямом запуске через `docker compose up` заранее
 подготовьте модели командой `make ollama`. Для старых обработанных файлов без фрагментов
 используйте кнопку «Обработать заново», чтобы они стали доступны в чате.
 
@@ -83,12 +85,25 @@ docker compose logs -f processing-worker llm-worker embedding-worker
 
 Для запуска вне Docker подготовьте модели через `make ollama` или запустите Ollama
 и загрузите обе модели вручную (`ollama pull bge-m3` и `ollama pull qwen2.5:latest`).
-Выполните `poetry run alembic upgrade head`, запустите API
-и в отдельных терминалах запустите обработчики с теми же `DB_*`.
+Выполните `poetry run alembic upgrade head` и в отдельных терминалах
+запустите обработчики с теми же `DB_*`. Для HTTP-запросов запустите
+`poetry run uvicorn app.main:app` отдельно.
 
-- `poetry run python -m app.processing_worker` читает оригиналы по общему с API пути `STORAGE_PATH`.
-- `poetry run python -m app.llm_worker` получает текст из БД и обращается к модели.
-- `poetry run python -m app.embedding_worker` рассчитывает векторы для поиска.
+- `poetry run python -m workers.extraction` читает оригиналы по общему с API пути `STORAGE_PATH`.
+- `poetry run python -m workers.analysis` получает текст из БД и обращается к модели.
+- `poetry run python -m workers.embedding` рассчитывает векторы для поиска.
+
+По умолчанию `poetry install` устанавливает все группы для разработки.
+Для отдельного процесса можно установить только нужные зависимости.
+В Docker Compose им соответствуют этапы сборки из [Dockerfile](../Dockerfile).
+
+| Процесс | Этап сборки | Команда установки из корня проекта |
+|---|---|---|
+| Миграции | `migrations` | `poetry install --only main,migrations --no-root` |
+| API и MCP | `api` | `poetry install --only main,api,llm,migrations --no-root` |
+| Извлечение текста | `extraction` | `poetry install --only main,extraction --no-root` |
+| Анализ | `analysis` | `poetry install --only main,llm --no-root` |
+| Эмбеддинги | `embedding` | `poetry install --only main --no-root` |
 
 Проверить состояние очереди можно запросом к PostgreSQL.
 

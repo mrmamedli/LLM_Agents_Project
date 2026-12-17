@@ -10,7 +10,7 @@ import numpy as np
 from faster_whisper import WhisperModel  # type: ignore[import-untyped]
 from numpy.typing import NDArray
 
-from app.config import get_settings
+from studyhub_core.config import get_settings
 
 SAMPLE_RATE = 16_000
 MEDIA_FORMATS = {

@@ -5,8 +5,8 @@ import math
 import httpx
 from pydantic import BaseModel
 
-from app.config import get_settings
-from app.models import EMBEDDING_DIM
+from studyhub_core.config import get_settings
+from studyhub_core.models import EMBEDDING_DIM
 
 
 class EmbeddingUnavailable(Exception):

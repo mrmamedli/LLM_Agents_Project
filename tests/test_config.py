@@ -5,8 +5,10 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from pydantic import ValidationError
 
-from app.config import get_settings
-from app.services import material_qa, pdf_reader, processing
+from app.services import material_qa
+from studyhub_core.config import get_settings
+from workers import analysis
+from workers.extraction import pdf_reader
 
 
 @pytest.fixture(autouse=True)
@@ -44,13 +46,13 @@ async def test_chat_and_worker_share_settings(monkeypatch: pytest.MonkeyPatch) -
         ]
     )
     monkeypatch.setattr(material_qa, "ChatOpenAI", model)
-    monkeypatch.setattr(processing, "ChatOpenAI", model)
+    monkeypatch.setattr(analysis, "ChatOpenAI", model)
     await material_qa.generate_answer("Question", [])
-    await processing.analyse([{"text": "source", "page": 1}])
+    await analysis.analyse([{"text": "source", "page": 1}])
 
-    chat, analysis = model.call_args_list
-    assert (chat.kwargs["timeout"], analysis.kwargs["timeout"]) == (12, 34)
-    for call in (chat, analysis):
+    chat, analysis_call = model.call_args_list
+    assert (chat.kwargs["timeout"], analysis_call.kwargs["timeout"]) == (12, 34)
+    for call in (chat, analysis_call):
         assert call.kwargs["model"] == "from-environment"
         assert call.kwargs["api_key"] is settings.openai_api_key
         assert call.kwargs["base_url"] == "http://mock/v1"

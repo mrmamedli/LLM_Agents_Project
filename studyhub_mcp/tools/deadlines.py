@@ -3,7 +3,7 @@ from uuid import UUID
 from pydantic import TypeAdapter
 
 from app.schemas import DeadlineCreate, DeadlineOut, DeadlineUpdate
-from app.statuses import DeadlineStatus
+from studyhub_core.statuses import DeadlineStatus
 from studyhub_mcp.client import request
 
 

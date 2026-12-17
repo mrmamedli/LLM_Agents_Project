@@ -2,7 +2,7 @@ from email.message import EmailMessage
 
 import aiosmtplib
 
-from app.config import Settings
+from studyhub_core.config import Settings
 
 
 def build_verification_message(recipient: str, token: str, sender: str) -> EmailMessage:

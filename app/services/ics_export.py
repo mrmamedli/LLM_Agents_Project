@@ -3,9 +3,9 @@ from typing import cast
 
 from icalendar import Calendar, Event
 
-from app.config import get_settings
 from app.schemas import DeadlineOut
-from app.statuses import DeadlineStatus
+from studyhub_core.config import get_settings
+from studyhub_core.statuses import DeadlineStatus
 
 
 def export_ics(deadlines: list[DeadlineOut]) -> bytes:

@@ -1,3 +1,4 @@
+import os
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from pathlib import Path
 from typing import NamedTuple
@@ -9,11 +10,11 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.schema import CreateSchema, DropSchema
 
-from app.config import Settings, get_settings
-from app.db import Base, get_db
 from app.main import app
-from app.models import User, UserSession
 from app.security import expires_in
+from studyhub_core.config import Settings, get_settings
+from studyhub_core.db import Base, get_db
+from studyhub_core.models import User, UserSession
 
 TestSessionFactory = async_sessionmaker[AsyncSession]
 
@@ -25,6 +26,11 @@ class AuthorizedSession(NamedTuple):
 
 
 AuthorizedSessionFactory = Callable[[str, str], Awaitable[AuthorizedSession]]
+
+
+def pytest_configure() -> None:
+    if os.environ.get("STUDYHUB_TEST_RUN") != "1":
+        raise pytest.UsageError("Run tests with 'make pytest' to prepare the test database.")
 
 
 @pytest.fixture
@@ -39,24 +45,20 @@ def test_app() -> FastAPI:
 
 @pytest.fixture
 async def test_session_factory() -> AsyncGenerator[TestSessionFactory, None]:
-    url = get_settings().test_postgres_url
     schema = f"studyhub_test_{uuid4().hex}"
-    if url:
-        engine = create_async_engine(
-            url.get_secret_value(), execution_options={"schema_translate_map": {None: schema}}
-        )
-    else:
-        engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    engine = create_async_engine(
+        get_settings().database_url, execution_options={"schema_translate_map": {None: schema}}
+    )
     try:
         async with engine.begin() as conn:
-            if url:
-                await conn.execute(CreateSchema(schema))
+            await conn.execute(CreateSchema(schema))
             await conn.run_sync(Base.metadata.create_all)
-        yield async_sessionmaker(engine, expire_on_commit=False)
-    finally:
-        if url:
+        try:
+            yield async_sessionmaker(engine, expire_on_commit=False)
+        finally:
             async with engine.begin() as conn:
-                await conn.execute(DropSchema(schema, cascade=True, if_exists=True))
+                await conn.execute(DropSchema(schema, cascade=True))
+    finally:
         await engine.dispose()
 
 

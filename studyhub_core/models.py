@@ -21,12 +21,10 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
-from sqlalchemy.types import JSON
 
-from app.db import Base, relationship
-from app.statuses import DeadlineStatus, FileStatus, ProcessingStage
+from studyhub_core.db import Base, relationship
+from studyhub_core.statuses import DeadlineStatus, FileStatus, ProcessingStage
 
-json_type = JSON().with_variant(JSONB(), "postgresql")
 EMBEDDING_DIM = 1024
 
 
@@ -122,7 +120,7 @@ class DocumentFile(Base):
     doc_type: Mapped[str | None] = mapped_column(String(128), nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     summary_text: Mapped[str | None] = mapped_column(Text, nullable=True)
-    summary_key_terms: Mapped[list[str] | None] = mapped_column(json_type, nullable=True)
+    summary_key_terms: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     subject: Mapped[Subject] = relationship(back_populates="files")
@@ -149,7 +147,7 @@ class StoredPassage(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     file_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("files.id", ondelete="CASCADE"))
     position: Mapped[int]
-    content: Mapped[MaterialPassage] = mapped_column(json_type)
+    content: Mapped[MaterialPassage] = mapped_column(JSONB)
     embedding: Mapped[list[float] | None] = mapped_column(VECTOR(EMBEDDING_DIM), deferred=True)
     embedding_model: Mapped[str | None] = mapped_column(String(255))
     retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -168,7 +166,7 @@ class Deadline(Base):
     title: Mapped[str] = mapped_column(String(512))
     due_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
     date_note: Mapped[str | None] = mapped_column(Text, nullable=True)
-    requirements: Mapped[list[str]] = mapped_column(json_type, default=list)
+    requirements: Mapped[list[str]] = mapped_column(JSONB, default=list)
     source_page: Mapped[int | None] = mapped_column(Integer, nullable=True)
     source_start_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     source_end_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)

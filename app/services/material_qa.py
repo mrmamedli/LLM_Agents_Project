@@ -8,9 +8,9 @@ from langchain_openai import ChatOpenAI
 from openai import OpenAIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
 from app.schemas import MaterialAnswer, MaterialSource
 from app.services.retrieval import retrieve
+from studyhub_core.config import get_settings
 
 logger = logging.getLogger(__name__)
 NO_EVIDENCE = "НЕДОСТАТОЧНО_ДАННЫХ"

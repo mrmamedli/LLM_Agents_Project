@@ -13,8 +13,8 @@ from mcp.types import ToolAnnotations
 from pydantic import ValidationError
 from starlette.types import Receive, Scope, Send
 
-from app.config import get_settings
 from app.security import LOCAL_HOSTS
+from studyhub_core.config import get_settings
 from studyhub_mcp.client import authenticated_client
 from studyhub_mcp.tools import deadlines, materials, search, subjects
 

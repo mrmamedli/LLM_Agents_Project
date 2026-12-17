@@ -2,37 +2,28 @@
 
 ## Тесты
 
+Для тестов нужны Docker с Compose и зависимости проекта. Запускайте тесты
+только через `make pytest`. Для выбора файла или отдельного теста используйте
+`TEST_SRC`.
+
 ```bash
 poetry install
-poetry run pytest
-```
-
-Тесты проверяют обработку PDF и записей, сохранение таймкодов, повторное
-использование индекса и привязку ответа к источнику. В сценариях API вызовы
-внешней LLM и часть вызовов ASR заменяются тестовыми ответами.
-
-Для полного прогона с PostgreSQL 17 установите зависимости проекта и
-запустите Docker с Compose. Команда `make pytest` загружает
-[`.env.test`](../.env.test) для Compose, Alembic и pytest. Копировать
-`.env.example` не требуется. В `.env.test` храните только тестовые значения,
-поскольку файл включён в репозиторий. Команда поднимает временный
-контейнер БД на свободном порту localhost, применяет миграции, выполняет
-`alembic check` и запускает pytest локально. При завершении команда удаляет
-тестовый контейнер и сеть, в том числе при падении теста.
-
-```bash
 make pytest
 make pytest TEST_SRC=tests/test_worker.py
-make pytest TEST_SRC=tests/test_hybrid_search.py
+make pytest TEST_SRC=tests/test_worker.py::test_postgres_workers_skip_locks_and_claim_once
 ```
 
-Обычный pytest тоже читает `.env.test`. Для внешней тестовой БД с включённым расширением `vector`
-экспортируйте `TEST_POSTGRES_URL` в формате
-`postgresql+asyncpg://user:password@localhost:5432/test_db` и выполните
-`poetry run pytest`. Каждый тест с БД создаёт и удаляет собственную схему.
-Без этой переменной обычный pytest использует SQLite и пропускает проверки
-блокировок PostgreSQL и косинусного поиска pgvector. Тесты подставляют
-контрольные векторы, чтобы проверить слияние результатов и ссылки без Ollama.
+Команда `make pytest` читает [`.env.test`](../.env.test), запускает временный
+PostgreSQL 17 с pgvector на свободном порту localhost, применяет миграции и
+выполняет `alembic check`. Затем она запускает pytest локально. Каждый тест
+с БД получает отдельную схему. При завершении команды Make удаляет контейнер
+и сеть, в том числе при падении теста. Прямой вызов pytest завершается
+с подсказкой до сбора тестов и не запускает Docker.
+
+Тесты проверяют обработку PDF и записей, сохранение таймкодов, блокировки
+PostgreSQL, косинусный поиск, повторное использование индекса и привязку
+ответа к источнику. Вместо вызовов внешней LLM и части вызовов ASR используются
+тестовые ответы. Контрольные векторы позволяют проверить поиск без Ollama.
 
 ## Точность и скорость транскрибации
 
@@ -44,7 +35,7 @@ make pytest TEST_SRC=tests/test_hybrid_search.py
 Перед замером скачайте веса модели и зафиксируйте характеристики машины.
 
 ```bash
-poetry run python -m app.services.asr_benchmark lecture.mp4 reference.txt --language ru
+poetry run python -m workers.extraction.asr_benchmark lecture.mp4 reference.txt --language ru
 ```
 
 - **WER** — число замен, пропусков и вставок слов, делённое на число слов

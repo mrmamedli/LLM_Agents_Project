@@ -1,17 +1,14 @@
 """Run one file at a time per process. Scale with additional replicas."""
 
-import argparse
 import asyncio
 import logging
-import os
 import signal
-import sys
 from collections.abc import Awaitable, Callable
 
-from app.config import get_settings
-from app.db import SessionLocal, engine
-from app.services.file_queue import Job, Sessions, claim, fail, renew
-from app.statuses import ProcessingStage
+from studyhub_core.config import get_settings
+from studyhub_core.db import SessionLocal, engine
+from studyhub_core.statuses import ProcessingStage
+from workers.file_queue import Job, Sessions, claim, fail, renew
 
 logger = logging.getLogger(__name__)
 Handler = Callable[[Sessions, Job], Awaitable[None]]
@@ -60,14 +57,3 @@ async def run_worker(process_next: Callable[[Sessions], Awaitable[bool]]) -> Non
                 await asyncio.sleep(poll_seconds)
     finally:
         await engine.dispose()
-
-
-if __name__ == "__main__":
-    # Keep the original CLI while each process imports only its own dependencies.
-    modules = {
-        ProcessingStage.EXTRACTION: "app.processing_worker",
-        ProcessingStage.ANALYSIS: "app.llm_worker",
-    }
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", type=ProcessingStage, choices=list(ProcessingStage))
-    os.execl(sys.executable, sys.executable, "-m", modules[parser.parse_args().stage])

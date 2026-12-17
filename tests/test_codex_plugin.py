@@ -7,7 +7,7 @@ from httpx import AsyncClient
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
-from app.config import Settings
+from studyhub_core.config import Settings
 
 ROOT = Path(__file__).resolve().parents[1]
 

@@ -3,8 +3,8 @@ from uuid import UUID, uuid4
 from httpx import AsyncClient
 from sqlalchemy import select
 
-from app.models import Deadline, DocumentFile, Subject, deadline_related_files
-from app.statuses import DeadlineStatus, FileStatus
+from studyhub_core.models import Deadline, DocumentFile, Subject, deadline_related_files
+from studyhub_core.statuses import DeadlineStatus, FileStatus
 from tests.conftest import AuthorizedSession, AuthorizedSessionFactory, TestSessionFactory
 
 

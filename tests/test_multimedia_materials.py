@@ -6,13 +6,14 @@ from unittest.mock import AsyncMock
 import pytest
 from httpx import AsyncClient
 
-from app.config import Settings
-from app.llm_worker import run_analysis
-from app.models import MaterialPassage
-from app.processing_worker import run_extraction
-from app.services import extraction, material_qa, processing
-from app.services.processing import ExtractedDeadline, _batches
+from app.services import material_qa
+from studyhub_core.config import Settings
+from studyhub_core.models import MaterialPassage
 from tests.conftest import AuthorizedSession, TestSessionFactory
+from workers import analysis
+from workers.analysis import ExtractedDeadline, _batches, run_analysis
+from workers.extraction import pipeline
+from workers.extraction.pipeline import run_extraction
 
 
 def test_analysis_batches_cover_passages_from_all_pages() -> None:
@@ -58,8 +59,8 @@ async def test_recording_shares_passages_across_analysis_and_rag(
         quote=passage["text"],
     )
     analyse = AsyncMock(return_value=("lecture", "Study notes", [], [(deadline, passage)]))
-    monkeypatch.setattr(processing, "analyse", analyse)
-    monkeypatch.setattr(extraction, "iter_audio_passages", fake_audio)
+    monkeypatch.setattr(analysis, "analyse", analyse)
+    monkeypatch.setattr(pipeline, "iter_audio_passages", fake_audio)
     monkeypatch.setattr(
         material_qa, "generate_answer", AsyncMock(return_value="The deadline is 14 December [1].")
     )

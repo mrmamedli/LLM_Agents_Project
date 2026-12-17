@@ -3,7 +3,7 @@
 from collections.abc import Iterator
 from pathlib import Path
 
-from app.models import MaterialPassage
+from studyhub_core.models import MaterialPassage
 
 from .asr import SpeechRecognizer, get_speech_recognizer
 

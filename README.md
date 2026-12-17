@@ -42,6 +42,13 @@ codex mcp add studyhub --url https://studyhub.example.com/mcp --bearer-token-env
 
 See [Codex setup, tools and authentication](docs/deployment.md#studyhub-mcp).
 
+## Processes
+
+The API (`app/`) and MCP (`studyhub_mcp/`) run together. The three
+[workers](workers/) run independently. They exchange jobs and results through
+PostgreSQL and share [configuration, models and the embedding client](studyhub_core/).
+Only the extraction worker needs access to uploaded files and the OCR and speech libraries.
+
 ## Local development
 
 Install Poetry, then install all dependencies:
@@ -66,9 +73,9 @@ Start the three workers in separate terminals. All processes use the same databa
 The API and the extraction worker share `STORAGE_PATH`.
 
 ```bash
-poetry run python -m app.processing_worker
-poetry run python -m app.llm_worker
-poetry run python -m app.embedding_worker
+poetry run python -m workers.extraction
+poetry run python -m workers.analysis
+poetry run python -m workers.embedding
 ```
 
 The API is available at <http://localhost:8000>, Swagger UI at
@@ -79,18 +86,19 @@ Run quality checks:
 ```bash
 poetry run ruff format --check .
 poetry run ruff check .
-poetry run mypy app studyhub_mcp tests
-poetry run pytest
+poetry run mypy app studyhub_core studyhub_mcp workers tests
+make pytest
 ```
 
 Apply formatting with `poetry run ruff format .`.
 
-Run `make pytest` for the full suite with an isolated PostgreSQL 17 in Docker
-Compose. Compose, Alembic and pytest read [`.env.test`](.env.test) independently
-of the local `.env`. The target uses local Python dependencies and removes the
-test container on exit. Use `make pytest TEST_SRC=tests/test_worker.py` for the
-worker tests. Plain pytest also reads `.env.test` and uses SQLite unless
-`TEST_POSTGRES_URL` is exported.
+Run tests only through `make pytest`. The Make target uses
+[`.env.test`](.env.test) and Docker Compose to start a temporary PostgreSQL 17
+instance with pgvector. It runs migrations, checks the schema with Alembic,
+runs the tests and removes the container on exit. Each database test gets
+its own schema. Direct pytest invocation exits with a usage message.
+
+To run a subset, use `make pytest TEST_SRC=tests/test_worker.py`.
 
 ## Docker with native Ollama on macOS
 
@@ -103,8 +111,10 @@ cp -n .env.example .env
 make up
 ```
 
-Use `make workers` to start native Ollama, all three containerized workers,
-the API and PostgreSQL without starting the frontend. Both targets reuse a
+Use `make workers` to start native Ollama, PostgreSQL, migrations and the three
+workers. To include the API, use `make up` for the full stack or run
+`docker compose up --wait --build backend` alongside the workers.
+Both Make targets reuse a
 running Ollama on localhost:11434 or start it in the background (log in
 `data/ollama.log`). They download missing models (`bge-m3` and
 `qwen2.5:latest` by default) before starting containers.
@@ -126,13 +136,12 @@ Set `PROCESSING_WORKER_REPLICAS` and `LLM_WORKER_REPLICAS` in `.env`
 (default 1 each) or run
 `docker compose up -d --build --scale processing-worker=3 --scale llm-worker=1`.
 
-The Compose stack contains six services.
+Compose runs six long-lived services and one migration job.
 
-- `frontend` serves the static application through Nginx and proxies `/api`, `/mcp`,
-  documentation, and health requests to the backend;
-- `backend` waits for PostgreSQL, applies all Alembic migrations, and starts
-  Uvicorn;
-- `database` runs PostgreSQL 17 with pgvector;
+- `database` runs PostgreSQL 17 with pgvector.
+- `migrate` runs Alembic once the database is healthy. The API and workers wait for it to succeed.
+- `backend` runs FastAPI and MCP under Uvicorn.
+- `frontend` serves the static application through Nginx and proxies requests to the backend.
 - `processing-worker` extracts text from PDFs and recordings.
 - `llm-worker` reads stored passages and generates notes and deadlines.
 - `embedding-worker` computes vectors for existing and newly extracted passages.

@@ -1,9 +1,9 @@
 from pydantic import SecretStr
 from sqlalchemy.orm import configure_mappers
 
-from app import models  # noqa: F401
-from app.config import Settings
-from app.db import Base, engine
+from studyhub_core import models  # noqa: F401
+from studyhub_core.config import Settings
+from studyhub_core.db import Base, engine
 
 
 def test_default_database_driver_is_asyncpg() -> None:

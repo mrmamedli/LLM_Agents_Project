@@ -4,8 +4,8 @@ from httpx import AsyncClient
 from icalendar import Calendar
 from icalendar.cal import Event
 
-from app.models import Deadline, DocumentFile, Subject
-from app.statuses import DeadlineStatus
+from studyhub_core.models import Deadline, DocumentFile, Subject
+from studyhub_core.statuses import DeadlineStatus
 from tests.conftest import AuthorizedSession, AuthorizedSessionFactory, TestSessionFactory
 
 

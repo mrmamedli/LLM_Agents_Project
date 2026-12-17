@@ -2,9 +2,9 @@ from uuid import UUID
 
 from httpx import AsyncClient
 
-from app.config import Settings
-from app.models import AccountToken
 from app.security import expires_in, token_digest
+from studyhub_core.config import Settings
+from studyhub_core.models import AccountToken
 from tests.conftest import AuthorizedSession, AuthorizedSessionFactory, TestSessionFactory
 
 URL = "/api/auth/tokens"

@@ -23,7 +23,6 @@ class Settings(BaseSettings):
     database_username: str = Field(validation_alias="DB_USERNAME")
     database_password: SecretStr = Field(validation_alias="DB_PASSWORD")
     database_name: str = Field(validation_alias="DB_NAME")
-    test_postgres_url: SecretStr | None = None
 
     # Authentication
     app_host: str = "127.0.0.1"
@@ -111,7 +110,6 @@ class Settings(BaseSettings):
         "smtp_username",
         "smtp_password",
         "openai_api_key",
-        "test_postgres_url",
         "tessdata_prefix",
         mode="before",
     )
