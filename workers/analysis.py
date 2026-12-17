@@ -2,21 +2,22 @@
 
 import asyncio
 import json
+from collections import Counter
 from collections.abc import Iterator
 from datetime import date
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, select
+from sqlalchemy import select
 
 from studyhub_core.config import get_settings
+from studyhub_core.deadlines import clear_unedited_deadlines
 from studyhub_core.models import (
     Deadline,
     DocumentFile,
     MaterialPassage,
     StoredPassage,
-    deadline_related_files,
 )
 from studyhub_core.statuses import DeadlineStatus, FileStatus, ProcessingStage
 from workers.file_queue import Job, Sessions
@@ -121,6 +122,17 @@ async def analyse(
     )
 
 
+def _citation(
+    item: ExtractedDeadline, source: MaterialPassage
+) -> tuple[int | None, int | None, int | None, str]:
+    return (
+        source.get("page"),
+        source.get("start_ms"),
+        source.get("end_ms"),
+        _normalized(item.quote),
+    )
+
+
 async def analyse_file(sessions: Sessions, job: Job) -> None:
     async with sessions() as db:
         passages = list(
@@ -141,14 +153,30 @@ async def analyse_file(sessions: Sessions, job: Job) -> None:
         document = await db.scalar(select(DocumentFile).where(job.owned()).with_for_update())
         if document is None:
             return
-        automatic = (Deadline.file_id == job.file_id, Deadline.is_manual.is_(False))
-        await db.execute(
-            delete(deadline_related_files).where(
-                deadline_related_files.c.deadline_id.in_(select(Deadline.id).where(*automatic))
+        await clear_unedited_deadlines(db, job.file_id)
+        edited = await db.scalars(
+            select(Deadline).where(
+                Deadline.file_id == job.file_id,
+                Deadline.is_manual.is_(False),
+                Deadline.date_edited.is_(True),
             )
         )
-        await db.execute(delete(Deadline).where(*automatic))
+        # Match the cited text at its original page or time range. Titles can change,
+        # but when several tasks share a quote we need the title to distinguish them.
+        preserved: dict[tuple[int | None, int | None, int | None, str], set[str]] = {}
+        for row in edited:
+            key = (
+                row.source_page,
+                row.source_start_ms,
+                row.source_end_ms,
+                _normalized(row.source_quote or ""),
+            )
+            preserved.setdefault(key, set()).add(_normalized(row.title))
+        counts = Counter(_citation(item, source) for item, source in deadlines)
         for item, source in deadlines:
+            key = _citation(item, source)
+            if key in preserved and (counts[key] == 1 or _normalized(item.title) in preserved[key]):
+                continue
             db.add(
                 Deadline(
                     file_id=job.file_id,

@@ -1,5 +1,5 @@
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 
@@ -8,7 +8,7 @@ from httpx import AsyncClient
 from sqlalchemy import select, update
 
 from studyhub_core.config import get_settings
-from studyhub_core.models import DocumentFile, StoredPassage
+from studyhub_core.models import DocumentFile, MaterialPassage, StoredPassage
 from studyhub_core.statuses import FileStatus, ProcessingStage
 from tests.conftest import AuthorizedSession
 from tests.test_files import create_document, create_subject
@@ -233,3 +233,72 @@ async def test_expired_extractor_cannot_overwrite_passages_or_reset_llm_lease(
     async with sessions() as db:
         passages = list(await db.scalars(select(StoredPassage.content)))
         assert passages == [{"text": "new", "page": 1}]
+
+
+@pytest.mark.parametrize("via_agent", [False, True])
+@pytest.mark.parametrize(
+    ("due_date", "status"), [("2026-12-29T16:30", "confirmed"), (None, "undefined")]
+)
+async def test_reanalysis_preserves_edited_deadline_without_duplicate(
+    client: AsyncClient,
+    authorized_session: AuthorizedSession,
+    test_session_factory: Sessions,
+    monkeypatch: pytest.MonkeyPatch,
+    via_agent: bool,
+    due_date: str | None,
+    status: str,
+) -> None:
+    sessions = test_session_factory
+    headers = authorized_session.headers
+    subject = await create_subject(sessions, authorized_session.user.id)
+    doc = await create_document(sessions, subject.id)
+    url = f"/api/files/{doc.id}"
+    passage: MaterialPassage = {"text": "Report due December 28. Exam on December 30.", "page": 2}
+    job = await claim(sessions, ProcessingStage.EXTRACTION)
+    assert job is not None
+    await publish_passages(sessions, job, [passage])
+    report = analysis.ExtractedDeadline(
+        title="Report",
+        due_date=date(2026, 12, 28),
+        date_note=None,
+        requirements=[],
+        passage=1,
+        quote=passage["text"],
+    )
+    analyse = AsyncMock(return_value=("assignment", "Notes", [], [(report, passage)]))
+    monkeypatch.setattr(analysis, "analyse", analyse)
+    assert await run_analysis(sessions)
+    (original,) = (await client.get(url, headers=headers)).json()["deadlines"]
+    edited = await client.patch(
+        f"/api/deadlines/{original['id']}",
+        json={"due_date": due_date, "status": status},
+        headers=headers,
+    )
+    assert edited.status_code == 200
+    if via_agent:
+        queued = await client.post("/api/agent/run", json={"file_id": str(doc.id)}, headers=headers)
+    else:
+        queued = await client.post(f"{url}/reprocess", headers=headers)
+    assert queued.status_code == 202
+    assert (await client.get(url, headers=headers)).json()["deadlines"] == [edited.json()]
+
+    # A model can rename the same task or cite one sentence for multiple deadlines.
+    repeated = report if via_agent else report.model_copy(update={"title": "Submit report"})
+    exam = analysis.ExtractedDeadline(
+        title="Exam",
+        due_date=date(2026, 12, 30),
+        date_note=None,
+        requirements=[],
+        passage=1,
+        quote=passage["text"] if via_agent else "Exam on December 30.",
+    )
+    analyse.return_value = ("assignment", "New notes", [], [(exam, passage), (repeated, passage)])
+    assert await run_analysis(sessions)
+    card = (await client.get(url, headers=headers)).json()
+    assert card["summary"]["text"] == "New notes"
+    assert len(card["deadlines"]) == 2
+    assert edited.json() in card["deadlines"]
+    assert any(item["title"] == "Exam" for item in card["deadlines"])
+    ics = (await client.get("/api/calendar.ics", headers=headers)).text
+    assert "DTSTART;VALUE=DATE:20261228" not in ics
+    assert ("20261229T163000" in ics) == (due_date is not None)

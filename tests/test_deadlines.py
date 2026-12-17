@@ -1,5 +1,6 @@
 from uuid import UUID, uuid4
 
+import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 
@@ -370,3 +371,30 @@ async def test_delete_deadline_hides_foreign_deadline(
     assert response.status_code == 404
     async with test_session_factory() as db:
         assert await db.get(Deadline, foreign.id) is not None
+
+
+@pytest.mark.parametrize("invalid", ["2027-02-31", "2026-12-29T24:30", "tomorrow", "20261229"])
+async def test_invalid_date_cannot_replace_calendar_event(
+    client: AsyncClient,
+    authorized_session: AuthorizedSession,
+    test_session_factory: TestSessionFactory,
+    invalid: str,
+) -> None:
+    subject, _ = await create_subject_with_file(test_session_factory, authorized_session.user.id)
+    headers = authorized_session.headers
+    body = {"subject_id": str(subject.id), "title": "Project", "due_date": "2028-02-29"}
+    created = await client.post("/api/deadlines", json=body, headers=headers)
+    assert created.status_code == 201
+    update = await client.patch(
+        f"/api/deadlines/{created.json()['id']}",
+        json={"due_date": invalid, "status": "confirmed"},
+        headers=headers,
+    )
+    assert update.status_code == 422
+    bad_create = await client.post(
+        "/api/deadlines", json={**body, "due_date": invalid}, headers=headers
+    )
+    assert bad_create.status_code == 422
+    assert (await client.get("/api/deadlines", headers=headers)).json() == [created.json()]
+    calendar = await client.get("/api/calendar.ics", headers=headers)
+    assert "DTSTART;VALUE=DATE:20280229" in calendar.text

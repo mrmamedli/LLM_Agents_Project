@@ -5,12 +5,12 @@ from typing import Annotated
 from uuid import UUID
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     ConfigDict,
     EmailStr,
     Field,
     StringConstraints,
-    field_validator,
 )
 
 from studyhub_core.statuses import DeadlineStatus, FileStatus
@@ -128,8 +128,33 @@ class MaterialAnswer(SearchResults):
     answer: str | None
 
 
+def validate_due_date(value: str) -> str:
+    try:
+        if "T" in value:
+            datetime.fromisoformat(value)
+        else:
+            date.fromisoformat(value)
+    except ValueError as error:
+        raise ValueError("Invalid calendar date or time") from error
+    return value
+
+
+# The UI reads fixed positions for the day and time. Reject compact ISO and week dates.
+DueDate = Annotated[
+    str,
+    StringConstraints(
+        max_length=64,
+        pattern=(
+            r"^[0-9]{4}-[0-9]{2}-[0-9]{2}"
+            r"(T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]+)?)?(Z|[+-][0-9]{2}:[0-5][0-9])?)?$"
+        ),
+    ),
+    AfterValidator(validate_due_date),
+]
+
+
 class DeadlineUpdate(ApiModel):
-    due_date: str | None
+    due_date: DueDate | None
     status: DeadlineStatus
 
 
@@ -137,21 +162,7 @@ class DeadlineCreate(ApiModel):
     subject_id: UUID
     file_id: UUID | None = None
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=512)]
-    due_date: str | None = None
+    due_date: DueDate | None = None
     requirements: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]] = (
         Field(default_factory=list, max_length=50)
     )
-
-    @field_validator("due_date")
-    @classmethod
-    def due_date_must_be_iso(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        try:
-            if "T" in value:
-                datetime.fromisoformat(value)
-            else:
-                date.fromisoformat(value)
-        except ValueError as error:
-            raise ValueError("due_date must be YYYY-MM-DD or YYYY-MM-DDTHH:MM") from error
-        return value

@@ -91,12 +91,14 @@ async def update_deadline(
         .join(Subject, Deadline.subject_id == Subject.id)
         .where(Deadline.id == id, Subject.user_id == current_user.id)
         .options(selectinload(Deadline.related_files))
+        .with_for_update(of=Deadline)
     )
     if deadline is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Deadline not found")
 
     deadline.due_date = payload.due_date
     deadline.status = payload.status
+    deadline.date_edited = True
     await db.commit()
     return deadline
 

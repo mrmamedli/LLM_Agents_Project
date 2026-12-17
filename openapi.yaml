@@ -229,7 +229,7 @@ paths:
     delete:
       tags: [Subjects]
       operationId: deleteSubject
-      summary: Удалить предмет
+      summary: Удалить предмет вместе с исходными файлами и дедлайнами
       responses:
         '204':
           description: Предмет удалён
@@ -393,7 +393,10 @@ paths:
       tags: [Files]
       operationId: reprocessFile
       summary: Запустить повторную обработку файла
-      description: Предыдущие результаты очищаются при постановке в очередь. Активная обработка продолжается.
+      description: >-
+        При постановке в очередь очищаются конспект и неизменённые дедлайны агента.
+        Сохраняются добавленные вручную дедлайны и правки пользователя, включая
+        очистку даты. Активная обработка продолжается.
       responses:
         '202':
           description: Файл в очереди или уже обрабатывается
@@ -448,6 +451,7 @@ paths:
       tags: [Deadlines]
       operationId: updateDeadline
       summary: Вручную изменить дату и статус дедлайна
+      description: Изменения сохраняются при повторной обработке материала.
       requestBody:
         required: true
         content:
@@ -463,6 +467,8 @@ paths:
                 $ref: '#/components/schemas/DeadlineOut'
         '404':
           description: Дедлайн не найден
+        '422':
+          description: Некорректная дата, время или статус
     delete:
       tags: [Deadlines]
       operationId: deleteDeadline
@@ -771,6 +777,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/DeadlineOut'
+    DueDate:
+      type: [string, 'null']
+      maxLength: 64
+      description: >-
+        Календарная дата `YYYY-MM-DD` или дата со временем `YYYY-MM-DDTHH:MM`.
+        Допускаются секунды, доли секунды и часовой пояс (`Z` или `±HH:MM`).
+        Значение `null` означает отсутствие даты.
     DeadlineCreate:
       type: object
       required: [subject_id, title]
@@ -787,8 +800,7 @@ components:
           minLength: 1
           maxLength: 512
         due_date:
-          type: [string, 'null']
-          description: 'Дата `YYYY-MM-DD` или дата со временем `YYYY-MM-DDTHH:MM`.'
+          $ref: '#/components/schemas/DueDate'
         requirements:
           type: array
           maxItems: 50
@@ -803,6 +815,6 @@ components:
       required: [due_date, status]
       properties:
         due_date:
-          type: [string, 'null']
+          $ref: '#/components/schemas/DueDate'
         status:
           $ref: '#/components/schemas/DeadlineStatus'
