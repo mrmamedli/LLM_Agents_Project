@@ -1,14 +1,16 @@
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Response, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from starlette.concurrency import run_in_threadpool
 
-from app.routers.files import get_owned_subject
+from app.routers.files import AppSettings, get_owned_subject
 from app.schemas import MaterialAnswer, MaterialQuestion, SearchResults, SubjectCreate, SubjectOut
 from app.security import CurrentUser, DatabaseSession
 from app.services.material_qa import MaterialModelUnavailable, answer_question
 from app.services.retrieval import retrieve
-from studyhub_core.models import Subject
+from app.services.storage import delete_files
+from studyhub_core.models import DocumentFile, Subject
 
 router = APIRouter(prefix="/api/subjects", tags=["Subjects"])
 
@@ -89,8 +91,16 @@ async def delete_subject(
     id: UUID,
     db: DatabaseSession,
     current_user: CurrentUser,
+    settings: AppSettings,
 ) -> Response:
-    subject = await get_owned_subject(id, db, current_user.id)
-    await db.delete(subject)
+    # Block concurrent file inserts while collecting keys for the cascading delete.
+    subject = await get_owned_subject(id, db, current_user.id, lock=True)
+    keys = await db.scalars(
+        select(DocumentFile.storage_key).where(DocumentFile.subject_id == subject.id)
+    )
+    storage_keys = keys.all()
+    await db.execute(delete(Subject).where(Subject.id == subject.id))
     await db.commit()
+    # Do not destroy sources if the database transaction rolls back.
+    await run_in_threadpool(delete_files, settings.storage_path, storage_keys)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

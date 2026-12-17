@@ -12,7 +12,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import FileResponse
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.schemas import DeadlineOut, FileCard, FileOut, SummaryOut
@@ -20,17 +20,19 @@ from app.security import CurrentUser, DatabaseSession
 from app.services.file_queue import enqueue
 from app.services.storage import MEDIA_TYPES, UploadTooLarge, delete_file, save_upload
 from studyhub_core.config import Settings, get_settings
-from studyhub_core.models import Deadline, DocumentFile, Subject, deadline_related_files
+from studyhub_core.deadlines import clear_unedited_deadlines
+from studyhub_core.models import Deadline, DocumentFile, Subject
 from studyhub_core.statuses import FileStatus
 
 router = APIRouter(tags=["Files"])
 AppSettings = Annotated[Settings, Depends(get_settings)]
 
 
-async def get_owned_subject(subject_id: UUID, db: DatabaseSession, user_id: UUID) -> Subject:
-    subject = await db.scalar(
-        select(Subject).where(Subject.id == subject_id, Subject.user_id == user_id)
-    )
+async def get_owned_subject(
+    subject_id: UUID, db: DatabaseSession, user_id: UUID, *, lock: bool = False
+) -> Subject:
+    query = select(Subject).where(Subject.id == subject_id, Subject.user_id == user_id)
+    subject = await db.scalar(query.with_for_update() if lock else query)
     if subject is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subject not found")
     return subject
@@ -171,12 +173,7 @@ async def reprocess_file(
     document = await get_owned_file(id, db, current_user.id, lock=True)
     if document.status == FileStatus.PROCESSING:
         return Response(status_code=status.HTTP_202_ACCEPTED)
-    agent_deadlines = (Deadline.file_id == document.id, Deadline.is_manual.is_(False))
-    deadline_ids = select(Deadline.id).where(*agent_deadlines)
-    await db.execute(
-        delete(deadline_related_files).where(deadline_related_files.c.deadline_id.in_(deadline_ids))
-    )
-    await db.execute(delete(Deadline).where(*agent_deadlines))
+    await clear_unedited_deadlines(db, document.id)
     await enqueue(db, document)
     document.doc_type = None
     document.summary_text = None

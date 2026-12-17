@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Sequence
 from pathlib import Path
 
 from fastapi import UploadFile
@@ -46,3 +47,14 @@ async def save_upload(upload: UploadFile, settings: Settings) -> str:
 
 def delete_file(root: Path, key: str) -> None:
     (root / key).unlink(missing_ok=True)
+
+
+def delete_files(root: Path, keys: Sequence[str]) -> None:
+    failures = []
+    for key in keys:
+        try:
+            delete_file(root, key)
+        except OSError as error:
+            failures.append(error)
+    if failures:
+        raise ExceptionGroup("Failed to remove uploaded files", failures)

@@ -175,6 +175,7 @@ class Deadline(Base):
         Enum(DeadlineStatus, native_enum=False, length=64, values_callable=list)
     )
     is_manual: Mapped[bool] = mapped_column(default=False, server_default=false())
+    date_edited: Mapped[bool] = mapped_column(default=False, server_default=false())
 
     file: Mapped[DocumentFile | None] = relationship(
         back_populates="deadlines", foreign_keys=[file_id]
