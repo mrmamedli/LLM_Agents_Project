@@ -33,6 +33,7 @@ class EmailVerification(ApiModel):
 
 
 class CurrentUserOut(ApiModel):
+    local_mode: bool = False
     id: UUID
     email: EmailStr
 
@@ -83,10 +84,13 @@ class FileCard(ApiModel):
     deadlines: list[DeadlineOut]
 
 
+MaterialQuery = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
+]
+
+
 class MaterialQuestion(ApiModel):
-    question: Annotated[
-        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)
-    ]
+    question: MaterialQuery
 
 
 class MaterialSource(ApiModel):
@@ -99,10 +103,13 @@ class MaterialSource(ApiModel):
     excerpt: str
 
 
-class MaterialAnswer(ApiModel):
-    answer: str | None
+class SearchResults(ApiModel):
     sources: list[MaterialSource]
     unreadable_files: int = Field(ge=0)
+
+
+class MaterialAnswer(SearchResults):
+    answer: str | None
 
 
 class DeadlineUpdate(ApiModel):

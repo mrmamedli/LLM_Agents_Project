@@ -162,6 +162,33 @@ paths:
           description: Предмет удалён
         '404':
           description: Предмет не найден
+  /api/subjects/{id}/search:
+    parameters:
+      - $ref: '#/components/parameters/SubjectId'
+    post:
+      tags: [Subjects]
+      operationId: searchSubjectMaterials
+      summary: Найти фрагменты материалов указанного предмета
+      description: Поиск по сохранённым фрагментам без генерации ответа чат-моделью.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MaterialQuestion'
+      responses:
+        '200':
+          description: Фрагменты с номерами страниц или таймкодами и количество непрочитанных файлов.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResults'
+        '401':
+          description: Сессия отсутствует или недействительна.
+        '404':
+          description: Предмет не найден.
+        '422':
+          description: Некорректный вопрос или UUID предмета.
   /api/subjects/{id}/questions:
     parameters:
       - $ref: '#/components/parameters/SubjectId'
@@ -434,6 +461,10 @@ components:
       type: object
       required: [id, email]
       properties:
+        local_mode:
+          type: boolean
+          default: false
+          description: В локальном режиме используется общий профиль без входа.
         id:
           type: string
           format: uuid
@@ -489,6 +520,18 @@ components:
           minLength: 1
           maxLength: 1000
           description: Вопрос пользователя после удаления пробелов по краям.
+    SearchResults:
+      type: object
+      required: [sources, unreadable_files]
+      properties:
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/MaterialSource'
+        unreadable_files:
+          type: integer
+          minimum: 0
+          description: Количество файлов без текста, исключая ожидающие и обрабатываемые.
     MaterialAnswer:
       type: object
       required: [answer, sources, unreadable_files]

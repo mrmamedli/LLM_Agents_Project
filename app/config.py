@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     test_postgres_url: SecretStr | None = None
 
     # Authentication
+    app_host: str = "127.0.0.1"
+    local_no_auth: bool = False
+    mcp_allowed_hosts: str = ""
     session_ttl_seconds: int = Field(
         default=60 * 60 * 24 * 30,
         validation_alias="SESSION_TTL_SECONDS",
@@ -118,6 +121,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_settings(self) -> Self:
+        if self.local_no_auth and self.app_host != "127.0.0.1":
+            raise ValueError("LOCAL_NO_AUTH requires APP_HOST=127.0.0.1")
         if self.smtp_start_tls and self.smtp_use_tls:
             raise ValueError("SMTP_START_TLS and SMTP_USE_TLS cannot both be enabled")
         if self.passage_overlap >= self.passage_length:

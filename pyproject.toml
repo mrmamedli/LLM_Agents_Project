@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Backend for study documents and deadlines"
 authors = ["StudyHub Team"]
 readme = "README.md"
-packages = [{ include = "app" }]
+packages = [{ include = "app" }, { include = "studyhub_mcp" }]
 
 [tool.poetry.dependencies]
 python = "^3.12"
@@ -27,6 +27,7 @@ numpy = "^2.0"
 bm25s = ">=0.2.14,<1"
 pgvector = ">=0.4.1,<1"
 httpx = "^0.28.0"
+mcp = ">=1.26,<2"
 
 [tool.poetry.group.dev.dependencies]
 aiosqlite = "^0.21.0"

@@ -115,3 +115,12 @@ def test_invalid_settings_are_rejected(
     monkeypatch.setenv(name, value)
     with pytest.raises(ValidationError):
         get_settings()
+
+
+def test_local_mode_requires_loopback(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOCAL_NO_AUTH", "true")
+    monkeypatch.setenv("APP_HOST", "0.0.0.0")
+    with pytest.raises(ValidationError, match="LOCAL_NO_AUTH requires APP_HOST"):
+        get_settings()
+    monkeypatch.setenv("APP_HOST", "127.0.0.1")
+    assert get_settings().local_no_auth

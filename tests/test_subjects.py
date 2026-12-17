@@ -86,3 +86,22 @@ async def test_delete_subject_is_scoped_to_current_user(
 
     async with test_session_factory() as db:
         assert await db.get(Subject, subject_id) is None
+
+
+async def test_search_subject_materials(
+    client: AsyncClient,
+    authorized_session: AuthorizedSession,
+    authorized_session_factory: AuthorizedSessionFactory,
+) -> None:
+    owner = authorized_session.headers
+    other = await authorized_session_factory("other@example.com", "other-session")
+    subject = await client.post("/api/subjects", json={"name": "History"}, headers=owner)
+    url = f"/api/subjects/{subject.json()['id']}/search"
+    payload = {"question": "Sundial"}
+
+    assert (await client.post(url, json=payload)).status_code == 401
+    assert (await client.post(url, json=payload, headers=other.headers)).status_code == 404
+    assert (await client.post(url, json={"question": " "}, headers=owner)).status_code == 422
+    result = await client.post(url, json=payload, headers=owner)
+    assert result.status_code == 200
+    assert result.json() == {"sources": [], "unreadable_files": 0}

@@ -5,9 +5,10 @@ from sqlalchemy import select
 
 from app.models import Subject
 from app.routers.files import get_owned_subject
-from app.schemas import MaterialAnswer, MaterialQuestion, SubjectCreate, SubjectOut
+from app.schemas import MaterialAnswer, MaterialQuestion, SearchResults, SubjectCreate, SubjectOut
 from app.security import CurrentUser, DatabaseSession
 from app.services.material_qa import MaterialModelUnavailable, answer_question
+from app.services.retrieval import retrieve
 
 router = APIRouter(prefix="/api/subjects", tags=["Subjects"])
 
@@ -34,6 +35,23 @@ async def create_subject(
     db.add(subject)
     await db.commit()
     return subject
+
+
+@router.post(
+    "/{id}/search",
+    response_model_exclude_unset=True,
+    operation_id="searchSubjectMaterials",
+    responses={404: {"description": "Subject not found"}},
+)
+async def search_subject_materials(
+    id: UUID,
+    payload: MaterialQuestion,
+    db: DatabaseSession,
+    current_user: CurrentUser,
+) -> SearchResults:
+    await get_owned_subject(id, db, current_user.id)
+    sources, unreadable = await retrieve(db, id, payload.question)
+    return SearchResults(sources=sources, unreadable_files=unreadable)
 
 
 @router.post(

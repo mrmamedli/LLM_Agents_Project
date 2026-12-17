@@ -182,12 +182,13 @@ function showVerification(email, message = "") {
 
 async function enterApp(user) {
   state.authenticated = true;
-  rememberEmail(user.email);
+  if (!user.local_mode) rememberEmail(user.email);
   state.subjects = await api("/subjects");
   $("#auth-view").classList.add("hidden");
   $("#app-header").classList.remove("hidden");
   $("#view").classList.remove("hidden");
-  $("#account-email").textContent = user.email;
+  $("#account-email").textContent = user.local_mode ? "Локальный режим" : user.email;
+  $("#logout").classList.toggle("hidden", Boolean(user.local_mode));
   if (state.subjects.length) await openSubject(state.subjects[0].id);
   else render();
 }

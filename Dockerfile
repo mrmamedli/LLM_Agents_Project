@@ -26,6 +26,7 @@ COPY --from=builder /app/.venv /app/.venv
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
+COPY studyhub_mcp ./studyhub_mcp
 RUN mkdir -p /app/data/uploads
 
 EXPOSE 8000

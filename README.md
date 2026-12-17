@@ -14,6 +14,13 @@ materials, tracks deadlines and exports an iCalendar feed. The HTTP contract is 
 - Ruff linting/formatting and Mypy strict type checking
 - Pytest API and service tests
 
+## Codex and MCP
+
+The [studyhub_mcp](studyhub_mcp/) package serves Streamable HTTP at `/mcp` in the API process. Authentication is
+enabled by default. For local single-user use, set `LOCAL_NO_AUTH=true` and
+keep `APP_HOST=127.0.0.1`. The UI and MCP will share an isolated local profile.
+See [Codex setup, tools and authentication](docs/deployment.md#studyhub-mcp).
+
 ## Local development
 
 Install Poetry, then install all dependencies:
@@ -51,7 +58,7 @@ Run quality checks:
 ```bash
 poetry run ruff format --check .
 poetry run ruff check .
-poetry run mypy app tests
+poetry run mypy app studyhub_mcp tests
 poetry run pytest
 ```
 
@@ -100,7 +107,7 @@ Set `PROCESSING_WORKER_REPLICAS` and `LLM_WORKER_REPLICAS` in `.env`
 
 The Compose stack contains six services.
 
-- `frontend` serves the static application through Nginx and proxies `/api`,
+- `frontend` serves the static application through Nginx and proxies `/api`, `/mcp`,
   documentation, and health requests to the backend;
 - `backend` waits for PostgreSQL, applies all Alembic migrations, and starts
   Uvicorn;
@@ -122,6 +129,7 @@ deployment configuration, see [Deployment](docs/deployment.md).
 - [ADR-001 — video transcription](docs/adr/001-transcription.md)
 - [ADR-002 — PostgreSQL file queue and workers](docs/adr/002-postgres-file-worker.md)
 - [ADR-003 — hybrid retrieval for material Q&A](docs/adr/003-hybrid-rag.md)
+- [ADR-004 — HTTP MCP server in FastAPI](docs/adr/004-http-mcp.md)
 
 ## Migrations
 

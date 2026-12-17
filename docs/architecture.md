@@ -66,10 +66,28 @@ PostgreSQL хранит предметы, метаданные файлов, ф�
 `GET /api/files/{id}/source`. Доступ к файлу проверяется по владельцу предмета.
 Рабочие маршруты и форматы данных приведены в [OpenAPI](../openapi.yaml).
 
+## MCP
+
+Выбор транспорта, способ доступа к данным и ограничения локального режима
+описаны в [ADR-004](adr/004-http-mcp.md).
+
+Модуль [server.py](../studyhub_mcp/server.py) подключает Streamable HTTP к
+`POST /mcp` и регистрирует инструменты из [tools/](../studyhub_mcp/tools/).
+Для каждого запроса [client.py](../studyhub_mcp/client.py) создаёт отдельный
+HTTP-клиент, проверяет сессию через `GET /api/auth/me` и передаёт вызовы
+в REST API через `httpx.ASGITransport`. Оба интерфейса работают в одном
+процессе и используют общие проверки прав и валидацию FastAPI.
+
+Инструмент `search_materials` отправляет поле `question` в
+`POST /api/subjects/{id}/search`. Маршрут возвращает найденные фрагменты
+и число файлов без текста. Для ответа с цитатами `ask_materials` вызывает
+`POST /api/subjects/{id}/questions`. [Настройка подключения](deployment.md#studyhub-mcp).
+
 ## Каталоги
 
 | Каталог | Назначение |
 |---|---|
+| `studyhub_mcp/tools/` | Инструменты для предметов, файлов, поиска и дедлайнов |
 | `app/routers/` | HTTP-маршруты |
 | `app/worker.py` | Цикл получения заданий и продление срока обработки |
 | `app/services/file_queue.py` | Выбор задания и проверка прав воркера на запись |
