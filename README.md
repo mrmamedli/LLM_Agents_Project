@@ -154,6 +154,9 @@ deployment configuration, see [Deployment](docs/deployment.md).
 ## Documentation
 
 - [Architecture and material processing](docs/architecture.md)
+  - [Container diagram — REST API and MCP](docs/architecture.md#диаграмма-контейнеров)
+  - [File processing — from upload to summary](docs/architecture.md#от-загрузки-до-конспекта)
+  - [Question answering — retrieval and citations](docs/architecture.md#ответы-по-материалам)
 - [Deployment and configuration](docs/deployment.md)
 - [Evaluation and benchmark commands](docs/evaluation.md)
 - [ADR-001 — video transcription](docs/adr/001-transcription.md)
