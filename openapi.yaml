@@ -48,6 +48,8 @@ paths:
       responses:
         '201':
           description: Аккаунт создан; для входа требуется подтвердить email.
+        '400':
+          description: Недопустимый Host или Origin для ссылки подтверждения.
         '409':
           description: Аккаунт с таким email уже существует.
   /api/auth/login:
@@ -78,7 +80,7 @@ paths:
     post:
       tags: [Auth]
       operationId: verifyEmail
-      summary: Подтвердить email токеном из письма
+      summary: Подтвердить email токеном из ссылки в письме
       security: []
       requestBody:
         required: true
@@ -95,10 +97,10 @@ paths:
     post:
       tags: [Auth]
       operationId: refreshEmailVerificationToken
-      summary: Запросить новый токен подтверждения email
+      summary: Запросить новую ссылку для подтверждения email
       description: |
-        Для неподтверждённого аккаунта создаётся новый токен, предыдущий токен
-        становится недействительным, а письмо с новым токеном отправляется на email.
+        Для неподтверждённого аккаунта отправляется письмо с новой ссылкой.
+        Предыдущая ссылка становится недействительной.
       security: []
       requestBody:
         required: true
@@ -109,6 +111,8 @@ paths:
       responses:
         '202':
           description: Запрос принят. Ответ одинаков для существующего и неизвестного email.
+        '400':
+          description: Недопустимый Host или Origin для ссылки подтверждения.
   /api/auth/logout:
     post:
       tags: [Auth]
@@ -599,7 +603,7 @@ components:
       properties:
         token:
           type: string
-          description: Токен подтверждения из письма.
+          description: Значение параметра `verify-email` из фрагмента ссылки в письме.
     SubjectCreate:
       type: object
       required: [name]

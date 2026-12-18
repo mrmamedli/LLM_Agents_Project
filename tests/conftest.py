@@ -85,7 +85,7 @@ async def database(
 async def client(test_app: FastAPI, database: None) -> AsyncGenerator[AsyncClient, None]:
     del database
     transport = ASGITransport(app=test_app)
-    async with AsyncClient(transport=transport, base_url="http://test") as test_client:
+    async with AsyncClient(transport=transport, base_url="http://127.0.0.1:8080") as test_client:
         yield test_client
 
 

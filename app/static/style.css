@@ -233,7 +233,6 @@ button:disabled, input:disabled {
 }
 
 .verification-view { text-align: center; }
-.verification-view .field { text-align: left; }
 .mail-icon {
   display: grid;
   place-items: center;

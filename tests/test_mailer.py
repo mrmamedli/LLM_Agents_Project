@@ -31,14 +31,23 @@ async def test_send_verification_email_builds_message_and_uses_smtp_settings(
         }
     )
 
-    await send_verification_email("student@example.com", "active-token", settings)
+    await send_verification_email(
+        "student@example.com", "active+token&42", settings, origin="https://studyhub.example:8443"
+    )
 
     assert len(sent) == 1
     message, smtp_options = sent[0]
     assert message["From"] == "noreply@studyhub.example"
     assert message["To"] == "student@example.com"
-    assert message["Subject"] == "Confirm your StudyHub email"
-    assert message.get_content().count("active-token") == 1
+    assert message["Subject"] == "Подтвердите email в StudyHub"
+    link = "https://studyhub.example:8443/#verify-email=active%2Btoken%2642"
+    plain = message.get_body(("plain",))
+    html = message.get_body(("html",))
+    assert plain is not None and html is not None
+    assert link in plain.get_content().splitlines()
+    assert f'href="{link}"' in html.get_content()
+    for part in (plain, html):
+        assert "active" not in part.get_content().replace(link, "")
     assert smtp_options == {
         "hostname": "smtp.internal.example",
         "port": 465,
@@ -61,4 +70,6 @@ async def test_send_verification_email_is_noop_when_disabled(
     monkeypatch.setattr("app.services.mailer.aiosmtplib.send", unexpected_send)
     settings = test_settings.model_copy(update={"emails_enabled": False})
 
-    await send_verification_email("student@example.com", "unused-token", settings)
+    await send_verification_email(
+        "student@example.com", "unused-token", settings, origin="http://localhost:8080"
+    )

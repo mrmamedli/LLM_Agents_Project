@@ -118,7 +118,7 @@ function friendlyError(error) {
     "Email already registered": "Аккаунт с таким email уже существует.",
     "Invalid credentials": "Неверный email или пароль.",
     "Email not verified": "Сначала подтвердите email.",
-    "Invalid token": "Код недействителен или срок его действия истёк.",
+    "Invalid token": "Ссылка недействительна или устарела. Введите email и пароль, чтобы запросить новое письмо.",
     "Not authenticated": "Войдите, чтобы продолжить.",
     "Invalid session": "Сессия истекла. Войдите снова.",
     "Chat model unavailable": "Модель временно недоступна. Попробуйте ещё раз позже.",
@@ -188,14 +188,13 @@ function showAuth(mode = "login", message = "", kind = "error") {
   setInlineMessage($("#auth-message"), message, kind);
 }
 
-function showVerification(email, message = "") {
+function showVerification(email) {
   rememberEmail(email);
   $("#auth-forms").classList.add("hidden");
   $("#verification-view").classList.remove("hidden");
   $("#verification-email").textContent = state.accountEmail;
-  $("#verification-token").value = "";
-  setInlineMessage($("#verification-message"), message);
-  $("#verification-token").focus();
+  setInlineMessage($("#verification-message"));
+  $("#back-to-login").focus();
 }
 
 async function enterApp(user) {
@@ -225,7 +224,7 @@ async function login(event) {
     await enterApp(user);
   } catch (error) {
     if (error instanceof ApiError && error.status === 403) {
-      showVerification(email, "Email ещё не подтверждён. Введите код из письма.");
+      showVerification(email);
     } else {
       setInlineMessage($("#auth-message"), friendlyError(error));
     }
@@ -263,24 +262,26 @@ async function register(event) {
   }
 }
 
-async function verifyEmail(event) {
-  event.preventDefault();
-  const form = event.currentTarget;
-  setInlineMessage($("#verification-message"));
-  setBusy(form, true);
-  try {
-    await api(
-      "/auth/verify-email",
-      jsonRequest("POST", { token: $("#verification-token").value.trim() }),
-    );
-    showAuth("login", "Email подтверждён. Теперь войдите в аккаунт.", "success");
-    $("#login-email").value = state.accountEmail;
-    $("#login-password").focus();
-  } catch (error) {
-    setInlineMessage($("#verification-message"), friendlyError(error));
-  } finally {
-    setBusy(form, false);
+async function verifyEmailFromLink() {
+  const token = new URLSearchParams(location.hash.slice(1)).get("verify-email");
+  if (token === null) return false;
+  history.replaceState(history.state, "", location.pathname + location.search);
+  if (!token) {
+    showAuth("login", "В ссылке не хватает данных. Откройте ссылку из последнего письма.");
+    return true;
   }
+  showAuth("login", "Подтверждаем email…", "success");
+  setBusy($("#auth-forms"), true);
+  try {
+    await api("/auth/verify-email", jsonRequest("POST", { token }));
+    showAuth("login", "Email подтверждён. Теперь войдите в аккаунт.", "success");
+  } catch (error) {
+    showAuth("login", friendlyError(error));
+  } finally {
+    setBusy($("#auth-forms"), false);
+  }
+  $(state.accountEmail ? "#login-password" : "#login-email").focus();
+  return true;
 }
 
 async function resendVerification() {
@@ -294,7 +295,7 @@ async function resendVerification() {
     );
     setInlineMessage(
       $("#verification-message"),
-      "Новое письмо отправлено. Используйте код из последнего письма.",
+      "Новое письмо отправлено. Перейдите по ссылке из последнего письма.",
       "success",
     );
   } catch (error) {
@@ -1205,12 +1206,13 @@ async function init() {
   $("#register-tab").addEventListener("click", () => setAuthMode("register"));
   $("#login-form").addEventListener("submit", login);
   $("#register-form").addEventListener("submit", register);
-  $("#verification-form").addEventListener("submit", verifyEmail);
+  window.addEventListener("hashchange", verifyEmailFromLink);
   $("#resend-verification").addEventListener("click", resendVerification);
   $("#back-to-login").addEventListener("click", () => showAuth("login"));
   setupAccess();
   $("#logout").addEventListener("click", logout);
   $("#login-email").value = state.accountEmail;
+  if (await verifyEmailFromLink()) return;
   try {
     const user = await api("/auth/me");
     await enterApp(user);

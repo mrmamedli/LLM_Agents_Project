@@ -73,16 +73,9 @@
         <div class="mail-icon" aria-hidden="true">✉</div>
         <div class="auth-heading">
           <h2>Подтвердите email</h2>
-          <p>Мы отправили код подтверждения на <strong id="verification-email"></strong></p>
+          <p>Перейдите по ссылке в письме, которое мы отправили на <strong id="verification-email"></strong>.</p>
         </div>
         <p id="verification-message" class="auth-message hidden" role="alert"></p>
-        <form id="verification-form" class="auth-form" autocomplete="off">
-          <label class="field">
-            <span>Код из письма</span>
-            <input id="verification-token" name="token" type="text" autocomplete="one-time-code" placeholder="Вставьте код подтверждения" required>
-          </label>
-          <button class="btn primary auth-submit" type="submit">Подтвердить</button>
-        </form>
         <p class="verification-actions">
           Не пришло письмо?
           <button id="resend-verification" class="link" type="button">Отправить ещё раз</button>
