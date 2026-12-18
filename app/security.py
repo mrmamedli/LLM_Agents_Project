@@ -22,6 +22,13 @@ TOKEN_PREFIX = "sh_pat_"
 DatabaseSession = Annotated[AsyncSession, Depends(get_db)]
 
 
+def is_local_host(host: str) -> bool:
+    return any(
+        host == h or (host.startswith(h + ":") and host[len(h) + 1 :].isdigit())
+        for h in LOCAL_HOSTS
+    )
+
+
 def token_digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
@@ -111,10 +118,9 @@ async def get_current_user(
     if settings.local_no_auth:
         host = request.headers.get("host", "").lower()
         origin = request.headers.get("origin")
-        if not any(
-            host == h or (host.startswith(h + ":") and host[len(h) + 1 :].isdigit())
-            for h in LOCAL_HOSTS
-        ) or (origin and origin not in {f"http://{host}", f"https://{host}"}):
+        if not is_local_host(host) or (
+            origin and origin not in {f"http://{host}", f"https://{host}"}
+        ):
             raise HTTPException(403, "Local requests only")
         return await local_user(db)
 

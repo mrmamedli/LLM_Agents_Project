@@ -15,6 +15,7 @@ from app.security import (
     DatabaseSession,
     expires_in,
     hash_password,
+    is_local_host,
     new_token,
     verify_password,
 )
@@ -23,6 +24,31 @@ from studyhub_core.config import Settings, get_settings
 from studyhub_core.models import User, UserSession
 
 AppSettings = Annotated[Settings, Depends(get_settings)]
+
+
+def verification_origin(request: Request, settings: AppSettings) -> str | None:
+    if not settings.emails_enabled:
+        return None
+
+    host = request.headers.get("host", "").lower()
+    local = is_local_host(host)
+    if not local and host not in {
+        h.strip().lower() for h in settings.mcp_allowed_hosts.split(",") if h.strip()
+    }:
+        raise HTTPException(400, "Untrusted verification host")
+
+    # The proxy may terminate TLS before the request reaches the API.
+    origin = request.headers.get("origin")
+    allow_http = local and not settings.cookie_secure and request.url.scheme == "http"
+    expected = f"https://{host}"
+    if allow_http and origin in (None, f"http://{host}"):
+        return f"http://{host}"
+    if origin is not None and origin != expected:
+        raise HTTPException(400, "Invalid verification origin")
+    return expected
+
+
+VerificationOrigin = Annotated[str | None, Depends(verification_origin)]
 
 
 async def check_auth_mode(request: Request, settings: AppSettings) -> None:
@@ -46,12 +72,13 @@ async def register(
     payload: EmailPassword,
     db: DatabaseSession,
     settings: AppSettings,
+    origin: VerificationOrigin,
 ) -> Response:
     email = payload.email.lower()
     if await db.scalar(select(User.id).where(User.email == email)) is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
 
-    verification_token = new_token() if settings.emails_enabled else None
+    verification_token = new_token() if origin is not None else None
     user = User(
         email=email,
         password_hash=await run_in_threadpool(hash_password, payload.password),
@@ -69,8 +96,8 @@ async def register(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT, detail="Email already registered"
         ) from error
-    if verification_token is not None:
-        await send_verification_email(email, verification_token, settings)
+    if verification_token is not None and origin is not None:
+        await send_verification_email(email, verification_token, settings, origin=origin)
     return Response(status_code=status.HTTP_201_CREATED)
 
 
@@ -133,14 +160,15 @@ async def refresh_verification_token(
     payload: EmailRequest,
     db: DatabaseSession,
     settings: AppSettings,
+    origin: VerificationOrigin,
 ) -> Response:
     user = await db.scalar(select(User).where(User.email == payload.email.lower()))
-    if settings.emails_enabled and user is not None and not user.is_verified:
+    if origin is not None and user is not None and not user.is_verified:
         verification_token = new_token()
         user.verification_token = verification_token
         user.verification_token_expires_at = expires_in(settings.verification_token_ttl_seconds)
         await db.commit()
-        await send_verification_email(user.email, verification_token, settings)
+        await send_verification_email(user.email, verification_token, settings, origin=origin)
     return Response(status_code=status.HTTP_202_ACCEPTED)
 
 

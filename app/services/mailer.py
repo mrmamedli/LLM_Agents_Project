@@ -1,31 +1,42 @@
 from email.message import EmailMessage
+from html import escape
+from urllib.parse import urlencode
 
 import aiosmtplib
 
 from studyhub_core.config import Settings
 
 
-def build_verification_message(recipient: str, token: str, sender: str) -> EmailMessage:
+def build_verification_message(recipient: str, link: str, sender: str) -> EmailMessage:
+    disclaimer = "Если вы не создавали аккаунт в StudyHub, проигнорируйте это письмо."
     message = EmailMessage()
     message["From"] = sender
     message["To"] = recipient
-    message["Subject"] = "Confirm your StudyHub email"
+    message["Subject"] = "Подтвердите email в StudyHub"
     message.set_content(
-        "Use the following token to verify your StudyHub email address:\n\n"
-        f"{token}\n\n"
-        "If you did not create this account, you can ignore this message."
+        f"Чтобы подтвердить email в StudyHub, перейдите по ссылке:\n\n{link}\n\n{disclaimer}"
+    )
+    message.add_alternative(
+        "<p>Чтобы завершить регистрацию в StudyHub, подтвердите адрес электронной почты.</p>"
+        f'<p><a href="{escape(link)}">Подтвердить email</a></p>'
+        f"<p>{disclaimer}</p>",
+        subtype="html",
     )
     return message
 
 
-async def send_verification_email(recipient: str, token: str, settings: Settings) -> None:
+async def send_verification_email(
+    recipient: str, token: str, settings: Settings, *, origin: str
+) -> None:
     if not settings.emails_enabled:
         return
+    fragment = urlencode({"verify-email": token})
+    link = f"{origin}/#{fragment}"
     password = (
         settings.smtp_password.get_secret_value() if settings.smtp_password is not None else None
     )
     await aiosmtplib.send(
-        build_verification_message(recipient, token, str(settings.smtp_from_email)),
+        build_verification_message(recipient, link, str(settings.smtp_from_email)),
         hostname=settings.smtp_host,
         port=settings.smtp_port,
         username=settings.smtp_username,
