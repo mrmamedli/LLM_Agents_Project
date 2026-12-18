@@ -158,9 +158,6 @@ services:
     restart: unless-stopped
     ports:
       - "${APP_HOST:-127.0.0.1}:${APP_PORT:-8080}:80"
-    depends_on:
-      backend:
-        condition: service_healthy
 
 volumes:
   postgres_data:

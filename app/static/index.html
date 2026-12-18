@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>StudyHub</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="/style.css">
 </head>
 <body>
   <main id="auth-view" class="auth-view">
@@ -140,6 +140,14 @@
   <main id="view" class="view hidden"></main>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js"></script>
+  <dialog id="outage" class="outage-card" aria-labelledby="outage-title">
+    <h2 id="outage-title">Связь с сервером прервалась</h2>
+    <p>Проверяем соединение каждые 15 секунд. Когда связь восстановится, проверьте, сохранились ли изменения.</p>
+    <button class="btn primary auth-submit" type="button">Проверить сейчас</button>
+    <p class="retry-status" role="status"></p>
+  </dialog>
+
+  <script src="/availability.js"></script>
+  <script src="/app.js"></script>
 </body>
 </html>

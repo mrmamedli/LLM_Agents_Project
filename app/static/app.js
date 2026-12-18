@@ -57,6 +57,7 @@ function h(tag, props = {}, ...children) {
 
 let toastTimer;
 function showError(message) {
+  if ($("#outage").open) return;
   const toast = $("#toast");
   toast.textContent = message;
   toast.classList.add("show");
@@ -72,10 +73,26 @@ class ApiError extends Error {
   }
 }
 
+function showOutage() {
+  const dialog = $("#outage");
+  if (dialog.open) return;
+  clearTimeout(state.pollTimer);
+  dialog.oncancel = (event) => event.preventDefault();
+  dialog.showModal();
+  watchBackend(dialog, () => {
+    dialog.close();
+    if (state.authenticated) schedulePoll();
+  });
+}
+
 async function api(path, options = {}) {
   const response = await fetch(API + path, { credentials: "same-origin", ...options });
   const text = await response.text();
   if (!response.ok) {
+    // A single upstream operation can time out while the rest of the API is healthy.
+    if (response.status === 503 && response.headers.has("Retry-After") && !(await backendAvailable())) {
+      showOutage();
+    }
     let detail = response.statusText;
     try {
       detail = JSON.parse(text).detail || detail;
@@ -635,7 +652,7 @@ async function reprocess(fileId) {
 
 function schedulePoll() {
   clearTimeout(state.pollTimer);
-  if (state.files.some((file) => ACTIVE_STATUSES.has(file.status))) {
+  if (!$("#outage").open && state.files.some((file) => ACTIVE_STATUSES.has(file.status))) {
     state.pollTimer = setTimeout(poll, POLL_INTERVAL_MS);
   }
 }

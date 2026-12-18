@@ -534,3 +534,38 @@ blockquote {
 #token-reveal .btn { margin: 12px 12px 0 0; }
 #token-value { font-family: monospace; }
 #token-list .access-actions { border-top: 1px solid var(--border); padding: 12px 0; }
+
+/* Backend unavailable */
+.outage-page {
+  align-items: center;
+  justify-content: center;
+  gap: 30px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 32px 16px;
+}
+
+.outage-card {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 460px);
+  padding: clamp(26px, 6vw, 44px) clamp(20px, 5vw, 40px) 24px;
+  text-align: center;
+  color: var(--text);
+  background: var(--surface);
+  border: 0;
+  border-radius: 22px;
+  box-shadow: 0 20px 60px #10104438;
+}
+
+.outage-card::backdrop { background: #10182899; }
+.outage-card :is(h1, h2) {
+  margin-bottom: 14px;
+  font-size: clamp(25px, 6vw, 32px);
+  line-height: 1.15;
+  letter-spacing: -.03em;
+  text-wrap: balance;
+}
+.outage-card p { color: var(--muted); }
+.outage-card .btn { margin-top: 26px; }
+.retry-status { margin-top: 12px; min-height: 1.5em; font-size: 13px; }
