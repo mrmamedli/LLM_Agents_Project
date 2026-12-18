@@ -1,10 +1,13 @@
 import asyncio
+import json
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 from httpx import AsyncClient
+from langchain_core.messages import SystemMessage
+from pydantic import SecretStr, ValidationError
 from sqlalchemy import select, update
 
 from studyhub_core.config import get_settings
@@ -169,6 +172,57 @@ async def test_postgres_workers_skip_locks_and_claim_once(
     recovered = await claim(sessions, ProcessingStage.EXTRACTION)
     assert recovered and recovered.file_id == second.id and recovered != job
     assert not await renew(sessions, job)
+
+
+@pytest.mark.parametrize("include_valid", [False, True])
+async def test_analysis_skips_invalid_deadlines(
+    monkeypatch: pytest.MonkeyPatch, include_valid: bool
+) -> None:
+    valid: dict[str, object] = {
+        "title": "Report",
+        "due_date": "2026-12-20",
+        "date_note": None,
+        "requirements": [],
+        "passage": 1,
+        "quote": "Report due December 20",
+    }
+    deadlines = [{**valid, "passage": None, "quote": None}]
+    if include_valid:
+        deadlines.append(valid)
+    raw = json.dumps(
+        {"doc_type": "lecture", "summary": "Notes", "key_terms": ["LLM"], "deadlines": deadlines}
+    )
+    monkeypatch.setattr(get_settings(), "openai_api_key", SecretStr("test"))
+    model = Mock()
+    model.return_value.ainvoke = AsyncMock(return_value=Mock(text=raw))
+    monkeypatch.setattr(analysis, "ChatOpenAI", model)
+
+    doc_type, summary, terms, saved = await analysis.analyse(
+        [{"text": "Report due December 20", "page": 3}]
+    )
+
+    assert (doc_type, summary, terms) == ("lecture", "Notes [стр. 3]", ["LLM"])
+    model.return_value.ainvoke.assert_awaited_once()
+    assert [item.model_dump(mode="json") for item, _ in saved] == ([valid] if include_valid else [])
+
+
+async def test_analysis_retries_invalid_json_for_current_batch() -> None:
+    raw = '{"doc_type":"lecture","summary":"Notes","key_terms":[],"deadlines":[]}'
+    model = Mock()
+    model.ainvoke = AsyncMock(side_effect=[Mock(text='{"$defs": {}}\n' + raw), Mock(text=raw)])
+    result = await analysis._analyse_batch(model, SystemMessage("prompt"), "source", retries=1)
+    assert result.summary == "Notes"
+    assert model.ainvoke.await_count == 2
+    assert model.ainvoke.await_args.args[0][-1].text.endswith("source")
+
+
+async def test_analysis_rejects_invalid_deadline_list_after_retries() -> None:
+    raw = '{"doc_type":"lecture","summary":"Notes","key_terms":[],"deadlines":null}'
+    model = Mock()
+    model.ainvoke = AsyncMock(return_value=Mock(text=raw))
+    with pytest.raises(ValidationError, match="deadlines"):
+        await analysis._analyse_batch(model, SystemMessage("prompt"), "source", retries=1)
+    assert model.ainvoke.await_count == 2
 
 
 async def test_analysis_failure_requeues_only_analysis(
