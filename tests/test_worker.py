@@ -206,6 +206,55 @@ async def test_analysis_skips_invalid_deadlines(
     assert [item.model_dump(mode="json") for item, _ in saved] == ([valid] if include_valid else [])
 
 
+@pytest.mark.parametrize(
+    ("due_date", "dtstart"),
+    [
+        ("2026-12-22", "DTSTART;VALUE=DATE:20261222"),
+        ("2026-12-22T18:00:00", "DTSTART;TZID=Europe/Moscow:20261222T180000"),
+        ("2026-12-22T00:00:00", "DTSTART;TZID=Europe/Moscow:20261222T000000"),
+    ],
+)
+async def test_extracted_deadline_keeps_time_in_card_and_calendar(
+    client: AsyncClient,
+    authorized_session: AuthorizedSession,
+    test_session_factory: Sessions,
+    monkeypatch: pytest.MonkeyPatch,
+    due_date: str,
+    dtstart: str,
+) -> None:
+    sessions = test_session_factory
+    subject = await create_subject(sessions, authorized_session.user.id)
+    doc = await create_document(sessions, subject.id)
+    job = await claim(sessions, ProcessingStage.EXTRACTION)
+    assert job is not None
+    quote = f"Submit the report by {due_date}."
+    await publish_passages(sessions, job, [{"text": quote, "page": 3}])
+    deadline: dict[str, object] = {
+        "title": "Report",
+        "due_date": due_date,
+        "date_note": None,
+        "requirements": [],
+        "passage": 1,
+        "quote": quote,
+    }
+    raw = json.dumps(
+        {"doc_type": "assignment", "summary": "Notes", "key_terms": [], "deadlines": [deadline]}
+    )
+    monkeypatch.setattr(get_settings(), "openai_api_key", SecretStr("test"))
+    model = Mock()
+    model.return_value.ainvoke = AsyncMock(return_value=Mock(text=raw))
+    monkeypatch.setattr(analysis, "ChatOpenAI", model)
+
+    assert await run_analysis(sessions)
+    headers = authorized_session.headers
+    card = (await client.get(f"/api/files/{doc.id}", headers=headers)).json()
+    (saved,) = card["deadlines"]
+    assert saved["due_date"] == (due_date + "+03:00" if "T" in due_date else due_date)
+    assert saved["source_page"] == 3
+    assert saved["status"] == "detected"
+    assert dtstart in (await client.get("/api/calendar.ics", headers=headers)).text
+
+
 async def test_analysis_retries_invalid_json_for_current_batch() -> None:
     raw = '{"doc_type":"lecture","summary":"Notes","key_terms":[],"deadlines":[]}'
     model = Mock()
@@ -356,3 +405,50 @@ async def test_reanalysis_preserves_edited_deadline_without_duplicate(
     ics = (await client.get("/api/calendar.ics", headers=headers)).text
     assert "DTSTART;VALUE=DATE:20261228" not in ics
     assert ("20261229T163000" in ics) == (due_date is not None)
+
+
+@pytest.mark.parametrize(
+    ("quote", "expected"),
+    [
+        ("Сдайте работу до 22 декабря 2026 года, 18:00.", "2026-12-22T18:00:00+09:00"),
+        ("Сдайте работу до 22 декабря 2026 года, 18:00 МСК.", "2026-12-23T00:00:00+09:00"),  # noqa: RUF001
+    ],
+)
+async def test_analysis_uses_upload_timezone_unless_source_specifies_one(
+    client: AsyncClient,
+    authorized_session: AuthorizedSession,
+    test_session_factory: Sessions,
+    monkeypatch: pytest.MonkeyPatch,
+    quote: str,
+    expected: str,
+) -> None:
+    subject = await create_subject(test_session_factory, authorized_session.user.id)
+    headers = authorized_session.headers
+    uploaded = await client.post(
+        f"/api/subjects/{subject.id}/files",
+        params={"timezone": "Asia/Tokyo"},
+        files={"file": ("homework.pdf", b"%PDF-1.4", "application/pdf")},
+        headers=headers,
+    )
+    assert uploaded.status_code == 202
+    job = await claim(test_session_factory, ProcessingStage.EXTRACTION)
+    assert job is not None
+    passage: MaterialPassage = {"text": quote, "page": 3}
+    await publish_passages(test_session_factory, job, [passage])
+    deadline = analysis.ExtractedDeadline(
+        title="Report",
+        due_date=datetime(2026, 12, 22, 18),
+        date_note=None,
+        requirements=[],
+        passage=1,
+        quote=quote,
+    )
+    monkeypatch.setattr(
+        analysis,
+        "analyse",
+        AsyncMock(return_value=("assignment", "Notes", [], [(deadline, passage)])),
+    )
+    assert await run_analysis(test_session_factory)
+    file_url = f"/api/files/{job.file_id}"
+    card = await client.get(file_url, params={"timezone": "Asia/Tokyo"}, headers=headers)
+    assert card.json()["deadlines"][0]["due_date"] == expected

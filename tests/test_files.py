@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from httpx import AsyncClient
@@ -147,7 +148,8 @@ async def test_file_card_is_scoped_and_includes_processing_results(
             file_id=stored.id,
             subject_id=subject.id,
             title="Submit assignment",
-            due_date="2026-11-01",
+            due_date=datetime(2026, 11, 1, tzinfo=UTC),
+            is_all_day=True,
             date_note=None,
             requirements=["PDF report"],
             source_page=2,
@@ -262,7 +264,8 @@ async def test_reprocess_keeps_manually_added_deadlines(
                     file_id=document.id,
                     subject_id=subject.id,
                     title="Added by hand",
-                    due_date="2026-11-10",
+                    due_date=datetime(2026, 11, 10, tzinfo=UTC),
+                    is_all_day=True,
                     date_note=None,
                     requirements=[],
                     source_page=None,

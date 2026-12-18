@@ -116,6 +116,7 @@ function friendlyError(error) {
   if (!(error instanceof ApiError)) return "Не удалось связаться с сервером. Попробуйте ещё раз.";
   const messages = {
     "Email already registered": "Аккаунт с таким email уже существует.",
+    "Invalid timezone": "Не удалось определить часовой пояс. Проверьте настройки устройства.",
     "Invalid credentials": "Неверный email или пароль.",
     "Email not verified": "Сначала подтвердите email.",
     "Invalid token": "Ссылка недействительна или устарела. Введите email и пароль, чтобы запросить новое письмо.",
@@ -326,6 +327,16 @@ function reportError(error) {
 }
 
 // ---------- dates ----------
+
+function browserTimeZone() {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+function withTimeZone(path) {
+  const zone = browserTimeZone();
+  if (!zone) return path;
+  return path + (path.includes("?") ? "&" : "?") + new URLSearchParams({ timezone: zone });
+}
 
 function todayKey() {
   return new Date().toLocaleDateString("sv-SE");
@@ -567,7 +578,7 @@ async function uploadFiles(files) {
     const body = new FormData();
     body.append("file", file);
     try {
-      last = await api(`/subjects/${subjectId}/files`, { method: "POST", body });
+      last = await api(withTimeZone(`/subjects/${subjectId}/files`), { method: "POST", body });
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) reportError(error);
       else showError(`${file.name}: ${friendlyError(error)}`);
@@ -629,7 +640,7 @@ async function loadCard() {
   const id = state.selectedFileId;
   if (id == null) return;
   try {
-    const card = await api(`/files/${id}`);
+    const card = await api(withTimeZone(`/files/${id}`));
     if (state.selectedFileId === id) state.card = card;
   } catch (error) {
     reportError(error);
@@ -916,7 +927,7 @@ function manualDeadlineForm({ subjectId = null, fileId = null, subjects = null, 
         };
         setBusy(form, true);
         try {
-          await api("/deadlines", jsonRequest("POST", body));
+          await api(withTimeZone("/deadlines"), jsonRequest("POST", body));
           form.reset();
           details.open = false;
           await onCreated();
@@ -954,7 +965,7 @@ function dateEditor(deadline, onSaved) {
   async function save(dueDate) {
     try {
       await api(
-        `/deadlines/${deadline.id}`,
+        withTimeZone(`/deadlines/${deadline.id}`),
         jsonRequest("PATCH", {
           due_date: dueDate,
           status: dueDate ? "confirmed" : "undefined",
@@ -1014,13 +1025,14 @@ function renderCalendar() {
       h("option", { value: subject.id, selected: String(subject.id) === filter }, subject.name),
     ),
   );
-  const exportUrl = `${API}/calendar.ics${filter ? `?subject_id=${filter}` : ""}`;
+  const exportUrl = withTimeZone(`${API}/calendar.ics${filter ? `?subject_id=${filter}` : ""}`);
 
   $("#view").replaceChildren(
     h(
       "div",
       { class: "subject-head" },
       h("h2", {}, "Календарь дедлайнов"),
+      h("span", { class: "muted" }, browserTimeZone()),
       h(
         "div",
         { class: "head-actions" },
@@ -1043,7 +1055,7 @@ function renderCalendar() {
 async function refreshCalendar() {
   try {
     const query = state.calendarFilter ? `?subject_id=${state.calendarFilter}` : "";
-    const deadlines = await api(`/deadlines${query}`);
+    const deadlines = await api(withTimeZone(`/deadlines${query}`));
     const box = $("#calendar-list");
     if (state.view !== "calendar" || !box) return;
     box.replaceChildren(...calendarSections(deadlines));

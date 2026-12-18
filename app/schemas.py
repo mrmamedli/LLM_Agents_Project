@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated, Self
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from pydantic import (
     AfterValidator,
@@ -14,6 +15,9 @@ from pydantic import (
 )
 
 from studyhub_core.statuses import DeadlineStatus, FileStatus
+
+if TYPE_CHECKING:
+    from studyhub_core.models import Deadline
 
 
 class ApiModel(BaseModel):
@@ -92,6 +96,11 @@ class DeadlineOut(ApiModel):
     status: DeadlineStatus
     is_manual: bool
     related_files: list[FileOut]
+
+    @classmethod
+    def from_deadline(cls, deadline: Deadline, zone: ZoneInfo) -> Self:
+        fields = {k: getattr(deadline, k) for k in cls.model_fields if k != "due_date"}
+        return cls.model_validate({**fields, "due_date": deadline.due_date_iso(zone)})
 
 
 class FileCard(ApiModel):

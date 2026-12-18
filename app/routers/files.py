@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
+from app.routers.common import CalendarZone
 from app.schemas import DeadlineOut, FileCard, FileOut, SummaryOut
 from app.security import CurrentUser, DatabaseSession
 from app.services.file_queue import enqueue
@@ -91,6 +92,7 @@ async def list_subject_files(
 async def upload_subject_file(
     id: UUID,
     db: DatabaseSession,
+    zone: CalendarZone,
     current_user: CurrentUser,
     settings: AppSettings,
     file: UploadFile = File(...),
@@ -118,7 +120,9 @@ async def upload_subject_file(
         storage_key = await save_upload(file, settings)
     except UploadTooLarge as error:
         raise HTTPException(413, str(error)) from error
-    document = DocumentFile(subject_id=id, filename=filename, storage_key=storage_key)
+    document = DocumentFile(
+        subject_id=id, filename=filename, storage_key=storage_key, upload_timezone=zone.key
+    )
     db.add(document)
     try:
         await db.commit()
@@ -136,7 +140,9 @@ async def upload_subject_file(
     operation_id="getFileCard",
     responses={status.HTTP_404_NOT_FOUND: {"description": "File not found"}},
 )
-async def get_file_card(id: UUID, db: DatabaseSession, current_user: CurrentUser) -> FileCard:
+async def get_file_card(
+    id: UUID, db: DatabaseSession, current_user: CurrentUser, zone: CalendarZone
+) -> FileCard:
     document = await db.scalar(
         select(DocumentFile)
         .join(Subject)
@@ -155,7 +161,7 @@ async def get_file_card(id: UUID, db: DatabaseSession, current_user: CurrentUser
     return FileCard(
         file=FileOut.model_validate(document),
         summary=summary,
-        deadlines=[DeadlineOut.model_validate(deadline) for deadline in document.deadlines],
+        deadlines=[DeadlineOut.from_deadline(deadline, zone) for deadline in document.deadlines],
     )
 
 

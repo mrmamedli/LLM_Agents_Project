@@ -316,6 +316,8 @@ paths:
     post:
       tags: [Files]
       operationId: uploadSubjectFile
+      parameters:
+        - $ref: '#/components/parameters/CalendarTimezone'
       summary: Загрузить учебный файл и запустить фоновую обработку
       description: |
         Сервер сохраняет файл со статусом `uploaded` в очереди PostgreSQL.
@@ -353,6 +355,8 @@ paths:
     get:
       tags: [Files]
       operationId: getFileCard
+      parameters:
+        - $ref: '#/components/parameters/CalendarTimezone'
       summary: Получить карточку файла
       responses:
         '200':
@@ -412,6 +416,7 @@ paths:
       operationId: listDeadlines
       summary: Получить дедлайны
       parameters:
+        - $ref: '#/components/parameters/CalendarTimezone'
         - $ref: '#/components/parameters/SubjectIdQuery'
       responses:
         '200':
@@ -425,6 +430,8 @@ paths:
     post:
       tags: [Deadlines]
       operationId: createDeadline
+      parameters:
+        - $ref: '#/components/parameters/CalendarTimezone'
       summary: Вручную добавить дедлайн
       description: >-
         Создаёт дедлайн без участия агента, например когда обработка недоступна
@@ -454,6 +461,8 @@ paths:
     patch:
       tags: [Deadlines]
       operationId: updateDeadline
+      parameters:
+        - $ref: '#/components/parameters/CalendarTimezone'
       summary: Вручную изменить дату и статус дедлайна
       description: Изменения сохраняются при повторной обработке материала.
       requestBody:
@@ -491,6 +500,7 @@ paths:
       operationId: exportCalendar
       summary: Экспортировать дедлайны в формате iCalendar
       parameters:
+        - $ref: '#/components/parameters/CalendarTimezone'
         - $ref: '#/components/parameters/SubjectIdQuery'
       responses:
         '200':
@@ -511,6 +521,18 @@ components:
       name: session_id
       description: 'Авторизация через Cookie: session_id=...; cookie имеет атрибут HttpOnly.'
   parameters:
+    CalendarTimezone:
+      name: timezone
+      in: query
+      required: false
+      schema:
+        type: string
+        maxLength: 128
+        example: Asia/Tokyo
+      description: >-
+        Часовой пояс браузера в формате IANA для ввода, показа и экспорта сроков.
+        При загрузке файла сервер запоминает пояс для фонового анализа.
+        Если параметр отсутствует, используется CALENDAR_TIMEZONE.
     SubjectId:
       name: id
       in: path
@@ -740,6 +762,9 @@ components:
           type: string
         due_date:
           type: [string, 'null']
+          description: >-
+            Дата без времени или дата со временем в часовом поясе календаря
+            с явным смещением UTC. Если срок неизвестен, значение равно null.
         date_note:
           type: [string, 'null']
         requirements:
@@ -787,6 +812,7 @@ components:
       description: >-
         Календарная дата `YYYY-MM-DD` или дата со временем `YYYY-MM-DDTHH:MM`.
         Допускаются секунды, доли секунды и часовой пояс (`Z` или `±HH:MM`).
+        Время без смещения относится к часовому поясу календаря.
         Значение `null` означает отсутствие даты.
     DeadlineCreate:
       type: object

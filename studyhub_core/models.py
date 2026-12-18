@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
 from typing import NotRequired, TypedDict
+from zoneinfo import ZoneInfo
 
 from pgvector.sqlalchemy import VECTOR
 from sqlalchemy import (
@@ -106,6 +107,7 @@ class DocumentFile(Base):
     )
     filename: Mapped[str] = mapped_column(String(512))
     storage_key: Mapped[str] = mapped_column(String(1024), unique=True)
+    upload_timezone: Mapped[str | None] = mapped_column(String(128))
     status: Mapped[FileStatus] = mapped_column(
         Enum(FileStatus, native_enum=False, length=64, values_callable=list),
         default=FileStatus.UPLOADED,
@@ -164,7 +166,8 @@ class Deadline(Base):
         Uuid, ForeignKey("subjects.id", ondelete="CASCADE"), index=True
     )
     title: Mapped[str] = mapped_column(String(512))
-    due_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    due_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    is_all_day: Mapped[bool] = mapped_column(default=False, server_default=false())
     date_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     requirements: Mapped[list[str]] = mapped_column(JSONB, default=list)
     source_page: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -181,6 +184,27 @@ class Deadline(Base):
         back_populates="deadlines", foreign_keys=[file_id]
     )
     related_files: Mapped[list[DocumentFile]] = relationship(secondary=deadline_related_files)
+
+    def due_date_iso(self, zone: ZoneInfo) -> str | None:
+        if self.due_date is None:
+            return None
+        if self.is_all_day:
+            return self.due_date.astimezone(UTC).date().isoformat()
+        return self.due_date.astimezone(zone).isoformat()
+
+    def set_due_date(self, value: date | datetime | str | None, zone: ZoneInfo) -> None:
+        if isinstance(value, str):
+            value = datetime.fromisoformat(value) if "T" in value else date.fromisoformat(value)
+        # Keep calendar dates independent of timezone changes and distinct from midnight.
+        self.is_all_day = value is not None and not isinstance(value, datetime)
+        if value is None:
+            self.due_date = None
+        elif isinstance(value, datetime):
+            if value.tzinfo is None:
+                value = value.replace(tzinfo=zone)
+            self.due_date = value
+        else:
+            self.due_date = datetime.combine(value, time.min, tzinfo=UTC)
 
 
 class AccountToken(Base):
