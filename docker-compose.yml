@@ -44,7 +44,9 @@ services:
     build:
       context: .
       target: migrations
-    environment: *database
+    environment:
+      <<: *database
+      CALENDAR_TIMEZONE:
     depends_on:
       database:
         condition: service_healthy
@@ -134,6 +136,7 @@ services:
     stop_grace_period: 60s
     environment:
       <<: [*database, *llm, *queue]
+      CALENDAR_TIMEZONE:
       LLM_ANALYSIS_TIMEOUT_SECONDS:
       LLM_ANALYSIS_RETRIES:
       LLM_BATCH_CHARS:

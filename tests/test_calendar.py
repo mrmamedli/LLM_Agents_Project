@@ -4,6 +4,7 @@ from httpx import AsyncClient
 from icalendar import Calendar
 from icalendar.cal import Event
 
+from studyhub_core.config import get_settings
 from studyhub_core.models import Deadline, DocumentFile, Subject
 from studyhub_core.statuses import DeadlineStatus
 from tests.conftest import AuthorizedSession, AuthorizedSessionFactory, TestSessionFactory
@@ -32,13 +33,13 @@ async def create_deadline(
             file_id=document.id,
             subject_id=subject.id,
             title=title,
-            due_date=due_date,
             date_note=None,
             requirements=["Submit report"],
             source_page=1,
             source_quote="Submit before the deadline",
             status=DeadlineStatus.CONFIRMED,
         )
+        deadline.set_due_date(due_date, get_settings().calendar_timezone)
         db.add(deadline)
         await db.commit()
         return deadline

@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException, Response, status
 from sqlalchemy import delete, select
 from sqlalchemy.orm import selectinload
 
+from app.routers.common import CalendarZone
 from app.schemas import DeadlineCreate, DeadlineOut, DeadlineUpdate
 from app.security import CurrentUser, DatabaseSession
 from studyhub_core.models import Deadline, DocumentFile, Subject, deadline_related_files
@@ -15,9 +16,10 @@ router = APIRouter(prefix="/api/deadlines", tags=["Deadlines"])
 @router.get("", response_model=list[DeadlineOut], operation_id="listDeadlines")
 async def list_deadlines(
     db: DatabaseSession,
+    zone: CalendarZone,
     current_user: CurrentUser,
     subject_id: UUID | None = None,
-) -> list[Deadline]:
+) -> list[DeadlineOut]:
     statement = (
         select(Deadline)
         .join(Subject, Deadline.subject_id == Subject.id)
@@ -27,7 +29,7 @@ async def list_deadlines(
     )
     if subject_id is not None:
         statement = statement.where(Deadline.subject_id == subject_id)
-    return list(await db.scalars(statement))
+    return [DeadlineOut.from_deadline(row, zone) for row in await db.scalars(statement)]
 
 
 @router.post(
@@ -40,8 +42,9 @@ async def list_deadlines(
 async def create_deadline(
     payload: DeadlineCreate,
     db: DatabaseSession,
+    zone: CalendarZone,
     current_user: CurrentUser,
-) -> Deadline:
+) -> DeadlineOut:
     subject = await db.scalar(
         select(Subject).where(Subject.id == payload.subject_id, Subject.user_id == current_user.id)
     )
@@ -60,7 +63,6 @@ async def create_deadline(
         file_id=payload.file_id,
         subject_id=subject.id,
         title=payload.title,
-        due_date=payload.due_date,
         date_note=None,
         requirements=payload.requirements,
         source_page=None,
@@ -69,9 +71,10 @@ async def create_deadline(
         is_manual=True,
         related_files=[],
     )
+    deadline.set_due_date(payload.due_date, zone)
     db.add(deadline)
     await db.commit()
-    return deadline
+    return DeadlineOut.from_deadline(deadline, zone)
 
 
 @router.patch(
@@ -84,8 +87,9 @@ async def update_deadline(
     id: UUID,
     payload: DeadlineUpdate,
     db: DatabaseSession,
+    zone: CalendarZone,
     current_user: CurrentUser,
-) -> Deadline:
+) -> DeadlineOut:
     deadline = await db.scalar(
         select(Deadline)
         .join(Subject, Deadline.subject_id == Subject.id)
@@ -96,11 +100,11 @@ async def update_deadline(
     if deadline is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Deadline not found")
 
-    deadline.due_date = payload.due_date
+    deadline.set_due_date(payload.due_date, zone)
     deadline.status = payload.status
     deadline.date_edited = True
     await db.commit()
-    return deadline
+    return DeadlineOut.from_deadline(deadline, zone)
 
 
 @router.delete(

@@ -1,9 +1,11 @@
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 
+from studyhub_core.config import get_settings
 from studyhub_core.models import Deadline, DocumentFile, Subject, deadline_related_files
 from studyhub_core.statuses import DeadlineStatus, FileStatus
 from tests.conftest import AuthorizedSession, AuthorizedSessionFactory, TestSessionFactory
@@ -32,7 +34,6 @@ async def create_deadline(
             file_id=document.id,
             subject_id=subject.id,
             title=title,
-            due_date=due_date,
             date_note="Original wording",
             requirements=["Submit report"],
             source_page=2,
@@ -40,6 +41,7 @@ async def create_deadline(
             status=DeadlineStatus.NEEDS_CONFIRMATION,
         )
         deadline.related_files.append(document)
+        deadline.set_due_date(due_date, get_settings().calendar_timezone)
         db.add(deadline)
         await db.commit()
         return deadline
@@ -148,7 +150,8 @@ async def test_update_deadline_changes_owned_fields_and_hides_foreign_deadline(
     async with test_session_factory() as db:
         stored = await db.get(Deadline, deadline.id)
         assert stored is not None
-        assert stored.due_date == "2026-11-10T18:30:00+03:00"
+        assert stored.due_date == datetime(2026, 11, 10, 15, 30, tzinfo=UTC)
+        assert not stored.is_all_day
         assert stored.status is DeadlineStatus.CONFIRMED
 
 
@@ -195,7 +198,7 @@ async def test_create_manual_deadline_without_file(
     assert payload["title"] == "Lab report"
     assert payload["subject_id"] == str(subject.id)
     assert payload["file_id"] is None
-    assert payload["due_date"] == "2026-11-12T18:00"
+    assert payload["due_date"] == "2026-11-12T18:00:00+03:00"
     assert payload["date_note"] is None
     assert payload["requirements"] == ["PDF", "Max 5 pages"]
     assert payload["source_page"] is None
@@ -208,6 +211,45 @@ async def test_create_manual_deadline_without_file(
     assert [item["id"] for item in listed.json()] == [payload["id"]]
     calendar = await client.get("/api/calendar.ics", headers=authorized_session.headers)
     assert b"SUMMARY:Lab report" in calendar.content
+
+
+async def test_deadline_timezone_and_all_day_edits_round_trip(
+    client: AsyncClient,
+    authorized_session: AuthorizedSession,
+    test_session_factory: TestSessionFactory,
+) -> None:
+    subject, _ = await create_subject_with_file(test_session_factory, authorized_session.user.id)
+    headers = authorized_session.headers
+    created = await client.post(
+        "/api/deadlines",
+        json={"subject_id": str(subject.id), "title": "Project", "due_date": "2026-12-21T21:00Z"},
+        headers=headers,
+    )
+    deadline_id = created.json()["id"]
+    assert created.json()["due_date"] == "2026-12-22T00:00:00+03:00"
+    assert (
+        "DTSTART;TZID=Europe/Moscow:20261222T000000"
+        in (await client.get("/api/calendar.ics", headers=headers)).text
+    )
+
+    for value, expected, all_day in [
+        ("2026-12-22", "2026-12-22", True),
+        ("2026-12-22T00:00", "2026-12-22T00:00:00+03:00", False),
+        (None, None, False),
+    ]:
+        response = await client.patch(
+            f"/api/deadlines/{deadline_id}",
+            json={"due_date": value, "status": "confirmed" if value else "undefined"},
+            headers=headers,
+        )
+        assert response.json()["due_date"] == expected
+        (listed,) = (await client.get("/api/deadlines", headers=headers)).json()
+        assert listed == response.json()
+        async with test_session_factory() as db:
+            stored = await db.get(Deadline, UUID(deadline_id))
+            assert stored is not None
+            assert stored.is_all_day is all_day
+            assert (stored.due_date is None) == (value is None)
 
 
 async def test_create_manual_deadline_without_date_is_undefined(
@@ -398,3 +440,52 @@ async def test_invalid_date_cannot_replace_calendar_event(
     assert (await client.get("/api/deadlines", headers=headers)).json() == [created.json()]
     calendar = await client.get("/api/calendar.ics", headers=headers)
     assert "DTSTART;VALUE=DATE:20280229" in calendar.text
+
+
+async def test_browser_timezone_applies_to_input_display_and_export(
+    client: AsyncClient,
+    authorized_session: AuthorizedSession,
+    test_session_factory: TestSessionFactory,
+) -> None:
+    subject, document = await create_subject_with_file(
+        test_session_factory, authorized_session.user.id
+    )
+    headers = authorized_session.headers
+    url = "/api/deadlines"
+    payload = {
+        "subject_id": str(subject.id),
+        "file_id": str(document.id),
+        "title": "Seminar",
+        "due_date": "2026-07-14T23:30",
+    }
+    invalid = await client.post(
+        url, params={"timezone": "Not/AZone"}, json=payload, headers=headers
+    )
+    assert invalid.status_code == 422
+    ny = {"timezone": "America/New_York"}
+    tokyo = {"timezone": "Asia/Tokyo"}
+    created = await client.post(url, params=ny, json=payload, headers=headers)
+    assert created.json()["due_date"] == "2026-07-14T23:30:00-04:00"
+    (listed,) = (await client.get(url, params=tokyo, headers=headers)).json()
+    assert listed["due_date"] == "2026-07-15T12:30:00+09:00"
+    card = await client.get(f"/api/files/{document.id}", params=tokyo, headers=headers)
+    assert card.json()["deadlines"] == [listed]
+    calendar = await client.get("/api/calendar.ics", params=tokyo, headers=headers)
+    assert "DTSTART;TZID=Asia/Tokyo:20260715T123000" in calendar.text
+
+    update = await client.patch(
+        f"{url}/{listed['id']}",
+        params=ny,
+        headers=headers,
+        json={"due_date": "2026-12-14T23:30", "status": "confirmed"},
+    )
+    assert update.json()["due_date"] == "2026-12-14T23:30:00-05:00"
+    all_day = await client.patch(
+        f"{url}/{listed['id']}",
+        params=tokyo,
+        headers=headers,
+        json={"due_date": "2026-12-14", "status": "confirmed"},
+    )
+    assert all_day.json()["due_date"] == "2026-12-14"
+    (listed,) = (await client.get(url, params=ny, headers=headers)).json()
+    assert listed["due_date"] == "2026-12-14"
