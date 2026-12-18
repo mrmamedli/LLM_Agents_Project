@@ -42,6 +42,7 @@ class Settings(BaseSettings):
 
     # Mail
     emails_enabled: bool = Field(default=True, validation_alias="EMAILS_ENABLED")
+    verification_email_link_text: str = ""
     smtp_host: str = Field(default="localhost", validation_alias="SMTP_HOST")
     smtp_port: int = Field(default=1025, validation_alias="SMTP_PORT", ge=1, le=65535)
     smtp_username: str | None = Field(default=None, validation_alias="SMTP_USERNAME")

@@ -1,3 +1,4 @@
+import os
 from email.message import EmailMessage
 from typing import Any
 
@@ -45,7 +46,7 @@ async def test_send_verification_email_builds_message_and_uses_smtp_settings(
     html = message.get_body(("html",))
     assert plain is not None and html is not None
     assert link in plain.get_content().splitlines()
-    assert f'href="{link}"' in html.get_content()
+    assert f'href="{link}">Подтвердить email</a>' in html.get_content()
     for part in (plain, html):
         assert "active" not in part.get_content().replace(link, "")
     assert smtp_options == {
@@ -57,6 +58,33 @@ async def test_send_verification_email_builds_message_and_uses_smtp_settings(
         "use_tls": True,
         "timeout": 5.0,
     }
+
+
+async def test_custom_label_keeps_punycode_url(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    label = "Подтвердить email на студыхуб.рф <StudyHub> & друзья"
+    monkeypatch.setenv("VERIFICATION_EMAIL_LINK_TEXT", label)
+    settings = Settings(_env_file=os.environ["STUDYHUB_ENV_FILE"])
+    host = "студыхуб.рф".encode("idna").decode("ascii")
+    link = f"https://{host}/#verify-email=active%2Btoken"
+    sent: list[EmailMessage] = []
+
+    async def fake_send(message: EmailMessage, **kwargs: object) -> None:
+        sent.append(message)
+
+    monkeypatch.setattr("app.services.mailer.aiosmtplib.send", fake_send)
+    await send_verification_email(
+        "student@example.com", "active+token", settings, origin=f"https://{host}"
+    )
+
+    (message,) = sent
+    plain = message.get_body(("plain",))
+    html = message.get_body(("html",))
+    assert plain is not None and html is not None
+    assert f"{label}\n{link}" in plain.get_content()
+    escaped = "Подтвердить email на студыхуб.рф &lt;StudyHub&gt; &amp; друзья"
+    assert f'href="{link}">{escaped}</a>' in html.get_content()
 
 
 async def test_send_verification_email_is_noop_when_disabled(
